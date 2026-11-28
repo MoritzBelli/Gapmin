@@ -1,12 +1,5 @@
 package de.moritzbelli.gapmin.ui
 
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.expandVertically
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -45,7 +38,6 @@ import androidx.compose.ui.unit.sp
 import de.moritzbelli.gapmin.core.DaySeries
 import de.moritzbelli.gapmin.core.Fmt
 import de.moritzbelli.gapmin.core.HealthDay
-import de.moritzbelli.gapmin.core.HrvGuide
 import de.moritzbelli.gapmin.core.Insights
 import de.moritzbelli.gapmin.core.RunSummary
 import de.moritzbelli.gapmin.core.SleepNight
@@ -57,10 +49,11 @@ import java.time.temporal.IsoFields
 import kotlin.math.exp
 
 private const val DIAL_INFO =
-    "24-Stunden-Ansicht des Tages, Mitternacht oben, im Uhrzeigersinn. Von außen nach innen: Puls (10-Minuten-Mittel, Balkenlänge " +
-        "zwischen Tagesminimum und -maximum), Stress (Garmin-Kategorien Ruhe, niedrig, mittel, hoch), Body Battery (Linie, 0–100) und " +
-        "Schlafphasen (Tief, Leicht, REM, wach). Heute markiert ein Zeiger die aktuelle Uhrzeit.\n\n" +
-        "Antippen eines Rings zeigt die Werte zu dieser Uhrzeit, lange drücken und ziehen fährt den Tag ab, Antippen der Mitte setzt zurück.\n\n" +
+    "Zusammenfassung des Tages als 24-Stunden-Kreis, Mitternacht oben, im Uhrzeigersinn. Von außen nach innen: Puls (10-Minuten-Mittel, " +
+        "Balkenlänge zwischen Tagesminimum und -maximum), Stress (Balkenlänge 0–100, Farbe nach Garmin-Kategorie), Body Battery (Linie, 0–100) " +
+        "und Schritte (pro 10 Minuten, gemessen am aktivsten Abschnitt des Tages). Heute markiert ein Zeiger die aktuelle Uhrzeit.\n\n" +
+        "Antippen eines Rings zeigt die Werte zu dieser Uhrzeit, lange drücken und ziehen fährt den Tag ab, Antippen der Mitte setzt zurück. " +
+        "Die Einzeldiagramme darunter folgen derselben Uhrzeit.\n\n" +
         "Stress und Body Battery sind proprietäre Firstbeat-Algorithmen ohne unabhängige Validierung: gut für Verläufe einer Person, " +
         "nicht für Vergleiche zwischen Personen. Quellen und Schwellen: docs/research/gesundheit.md. Kein Medizinprodukt."
 
@@ -73,8 +66,6 @@ private const val SIGNAL_INFO =
         "Schlaf: Gapmin-Schlafscore der Nacht (docs/research/schlaf-score.md)."
 
 private fun localDate(ts: Long): String = Instant.ofEpochSecond(ts).atZone(ZoneId.systemDefault()).toLocalDate().toString()
-private val dayDate: (HealthDay) -> String = { Fmt.dayShort(it.date) }
-private val dayIndex: (HealthDay) -> Long = { it.epochDay }
 
 /** Rolling 7-day sum of weighted intensity minutes, keyed by epoch day. */
 internal fun weekIntensity(days: List<HealthDay>): Map<Long, Double> {
@@ -82,32 +73,10 @@ internal fun weekIntensity(days: List<HealthDay>): Map<Long, Double> {
     return days.associate { x -> x.epochDay to (0L..6L).sumOf { im[x.epochDay - it] ?: 0.0 } }
 }
 
-/** The tiles of the start screen: the daily key figures, each against its own 28-day baseline. */
-private fun tileDefs(days: List<HealthDay>, insights: Insights): List<MetricDef<HealthDay>> {
-    val week = weekIntensity(days)
-    val t = insights.training
-    return listOf(
-        MetricDef<HealthDay>("Ruhepuls", { it.restingHr }, unit = "bpm", better = -1, color = G.heart, ref = "60–100 bpm (AHA); Ausdauertrainierte oft < 60"),
-        MetricDef<HealthDay>("HRV nachts", { it.hrvNight }, unit = "ms", log = true, better = 1, color = G.hrvColor, ref = "individuell (Plews 2012)"),
-        MetricDef<HealthDay>("Stress Ø", { it.stressAvg }, better = -1, color = G.stressMed, ref = "0–25 Ruhe · 26–50 niedrig · 51–75 mittel · 76–100 hoch (Garmin)"),
-        MetricDef<HealthDay>("Body Battery", { it.bbMax }, better = 1, color = G.battery, note = "Tagesmaximum. Proprietärer Firstbeat-Wert, nur als Trend lesen."),
-        MetricDef<HealthDay>("Schritte", { it.steps }, better = 1, color = G.activity, ref = "Plateau des Sterberisikos bei 8 000–10 000/Tag (Paluch 2022)", refLo = 8000.0),
-        MetricDef<HealthDay>(
-            "Intensität 7 T", { week[it.epochDay] }, unit = "min", better = 1, color = G.activity,
-            ref = "≥ 150 min/Woche moderat oder 75 min intensiv (WHO 2020)", refLo = 150.0,
-            note = "Gleitende 7-Tage-Summe, moderat + 2 × intensiv.",
-        ),
-        MetricDef<HealthDay>(
-            "Trainingslast", { d -> t?.day(d.epochDay)?.load }, better = 0, color = G.fatigue,
-            note = "Banister-TRIMP aller Aktivitäten des Tages: Minuten × Herzfrequenzreserve × 0,64·e^(1,92·HRR) (Morton, Fitz-Clarke & Banister 1990).",
-        ),
-        MetricDef<HealthDay>("SpO2 Ø", { it.spo2Avg }, unit = "%", digits = 1, better = 1, color = G.oxygen, ref = "95–99 % in Ruhe; < 92 % abklären", refLo = 95.0),
-    )
-}
-
 /**
- * Start screen: the day at a glance. A 24-hour chronogram, three recovery/load signals, the key figures against their baseline,
- * last night's sleep and the day's runs. The day strip walks back through earlier days.
+ * Start screen: the day at a glance. A 24-hour chronogram as summary, three recovery/load signals, the single 24-hour charts
+ * (heart rate, stress, Body Battery, steps) that share the dial's cursor, last night's sleep and the day's runs.
+ * Long-term figures live in Trends. The day strip walks back through earlier days.
  */
 @Composable
 fun TodayScreen(
@@ -134,7 +103,14 @@ fun TodayScreen(
     val date = d?.date ?: night?.night
     val dayRuns = remember(runs, date) { if (date == null) emptyList() else runs.filter { localDate(it.startTs) == date } }
     val reveal = rememberReveal()
-    val defs = remember(days, insights) { tileDefs(days, insights) }
+    // intraday samples of the shown day, binned once for the dial and the single charts
+    var series by remember(date) { mutableStateOf<DaySeries?>(null) }
+    LaunchedEffect(date) { if (date != null && d != null) loadDay(date) { series = it } }
+    val start = remember(date) { date?.let { LocalDate.parse(it).atStartOfDay(ZoneId.systemDefault()).toEpochSecond() } ?: 0L }
+    val bins = remember(series, start) { DayBins(series, start) }
+    // reading cursor in minutes after midnight, shared by the dial and all charts of the day
+    var cursor by remember(date) { mutableStateOf<Float?>(null) }
+    val nowMin = if (date != null && LocalDate.parse(date) == LocalDate.now()) ((System.currentTimeMillis() / 1000 - start) / 60f).coerceIn(0f, 1440f) else null
 
     LazyColumn(
         state = listState,
@@ -176,36 +152,45 @@ fun TodayScreen(
             }
         }
         if (d != null) {
-            item(key = "dial-$date") { DialCard(d, nights, today, loadDay, Modifier.reveal(reveal, "dial", 0)) }
+            item(key = "dial-$date") { DialCard(d, bins, today, cursor, { cursor = it }, nowMin, Modifier.reveal(reveal, "dial", 0)) }
             item(key = "signals") { Signals(d, night, insights, onOpenTrends, onOpenTraining, onOpenSleep, Modifier.reveal(reveal, "signals", 1)) }
-            item(key = "tiles") { KpiGrid(defs, days, selected, Modifier.reveal(reveal, "tiles", 2)) }
+            item(key = "charts-head") {
+                Text("EINZELWERTE · 24 H", style = T.label, color = G.text2, modifier = Modifier.padding(start = G.s1, top = G.s2))
+            }
+            item(key = "charts-$date") { Column { DayCharts(d, bins, cursor, { cursor = it }, nowMin, reveal, 2) } }
         }
         if (night != null) {
-            item(key = "sleep") { SleepToday(night, sameDay = night.night == date, onClick = onOpenSleep, modifier = Modifier.reveal(reveal, "sleep", 3)) }
+            item(key = "sleep") { SleepToday(night, sameDay = night.night == date, onClick = onOpenSleep, modifier = Modifier.reveal(reveal, "sleep", 6)) }
         }
         itemsIndexed(dayRuns, key = { _, r -> "run-${r.id}" }) { i, run ->
-            TodayRun(run, onClick = { onOpenRun(run) }, modifier = Modifier.reveal(reveal, "run-${run.id}", 4 + i))
+            TodayRun(run, onClick = { onOpenRun(run) }, modifier = Modifier.reveal(reveal, "run-${run.id}", 7 + i))
         }
     }
 }
 
 @Composable
-private fun DialCard(d: HealthDay, nights: List<SleepNight>, today: Boolean, loadDay: (String, (DaySeries) -> Unit) -> Unit, modifier: Modifier) {
-    var series by remember(d.date) { mutableStateOf<DaySeries?>(null) }
-    LaunchedEffect(d.date) { loadDay(d.date) { series = it } }
-    val night = nights.firstOrNull { it.night == d.date }
-    GCard(modifier, padding = G.s4) {
-        CardHead("Tagesverlauf", "24 h", info = DIAL_INFO)
-        DayDial(d.date, series, nights, today, Modifier.padding(horizontal = G.s2))
+private fun DialCard(
+    d: HealthDay,
+    b: DayBins,
+    today: Boolean,
+    cursor: Float?,
+    onCursor: (Float?) -> Unit,
+    nowMin: Float?,
+    modifier: Modifier,
+) {
+    GCard(modifier, padding = G.s3) {
+        Column(Modifier.padding(horizontal = G.s1, vertical = G.s1)) { CardHead("Tagesverlauf", "24 h", info = DIAL_INFO) }
+        DayDial(d.date, b, today, cursor, onCursor)
         Spacer(Modifier.height(G.s3))
+        val steps = d.steps ?: b.stepsUntil(1440f).takeIf { it > 0 }
         ShareLegend(
             listOf(
                 Triple("Puls", if (d.hrMin != null && d.hrMax != null) "${Fmt.num(d.hrMin)}–${Fmt.num(d.hrMax)}" else "–", G.heart),
                 Triple("Stress", d.stressAvg?.let { "Ø ${Fmt.num(it)}" } ?: "–", G.stressMed),
                 Triple("Batterie", if (d.bbCharged != null) "+${Fmt.num(d.bbCharged)} / −${Fmt.num(d.bbDrained)}" else "–", G.battery),
-                Triple("Schlaf", night?.let { "${Fmt.hm(it.tstMin)} h" } ?: "–", G.stageLight),
+                Triple("Schritte", steps?.let { Fmt.num(it) } ?: "–", G.activity),
             ),
-            Modifier.padding(horizontal = G.s1),
+            Modifier.padding(horizontal = G.s2, vertical = G.s1),
         )
     }
 }
@@ -282,84 +267,6 @@ private fun SignalCard(label: String, value: String, unit: String, status: Strin
             Spacer(Modifier.width(5.dp))
             Text(status, style = T.stat.copy(fontSize = 10.sp), color = tone, maxLines = 2, overflow = TextOverflow.Ellipsis)
         }
-    }
-}
-
-/** Two-column grid of key figures; a tile opens its 90-day course with statistics below its row. */
-@Composable
-private fun KpiGrid(defs: List<MetricDef<HealthDay>>, days: List<HealthDay>, selected: Int, modifier: Modifier) {
-    var open by remember { mutableStateOf<Int?>(null) }
-    Column(modifier, verticalArrangement = Arrangement.spacedBy(G.s2)) {
-        Text("KENNZAHLEN · VS. 28 TAGE", style = T.label, color = G.text2, modifier = Modifier.padding(start = G.s1, top = G.s2, bottom = G.s1))
-        for ((r, row) in defs.chunked(2).withIndex()) {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(G.s2)) {
-                for ((c, def) in row.withIndex()) {
-                    val i = r * 2 + c
-                    KpiTile(def, days, selected, open == i, Modifier.weight(1f)) { open = if (open == i) null else i }
-                }
-            }
-            val shown = open?.takeIf { it / 2 == r }
-            // keep showing the closing tile's content while the panel collapses
-            val keep = remember(r) { intArrayOf(r * 2) }
-            if (shown != null) keep[0] = shown
-            AnimatedVisibility(
-                shown != null,
-                enter = expandVertically(tween(G.T_SLOW, easing = G.easeOut)) + fadeIn(tween(G.T_BASE)),
-                exit = shrinkVertically(tween(G.T_BASE)) + fadeOut(tween(G.T_FAST)),
-            ) {
-                val def = defs[keep[0].coerceIn(0, defs.lastIndex)]
-                val base = remember(def, days, selected) { def.baseline(days, selected) }
-                GCard(padding = G.s4) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Dot(def.color, 6.dp)
-                        Spacer(Modifier.width(G.s2))
-                        Text(def.label.uppercase(), style = T.label, color = G.text2, modifier = Modifier.weight(1f))
-                        Text("90 Tage", style = T.stat, color = G.text3)
-                    }
-                    val txt = listOfNotNull(def.note, def.ref?.let { "Referenz: $it" }).joinToString("\n")
-                    if (txt.isNotEmpty()) Text(txt, style = T.unit, color = G.text3, modifier = Modifier.padding(top = G.s2))
-                    Spacer(Modifier.height(G.s3))
-                    TrendBlock(def, days, selected, base, dayDate, dayIndex)
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun KpiTile(def: MetricDef<HealthDay>, days: List<HealthDay>, selected: Int, open: Boolean, modifier: Modifier, onClick: () -> Unit) {
-    val item = days.getOrNull(selected) ?: return
-    val v = def.get(item)?.takeIf { it.isFinite() }
-    val base = remember(def, days, selected) { def.baseline(days, selected) }
-    val z = if (v != null && base != null) base.z(v) else null
-    val tone = zTone(z, def.better)
-    val spark = remember(def, days, selected) { days.drop(selected).take(21).reversed().map { def.get(it)?.takeIf { x -> x.isFinite() } } }
-    val bg by animateColorAsState(if (open) G.surface3 else G.panel, tween(G.T_BASE), label = "tile")
-    val delta = when {
-        v == null -> "keine Messung"
-        base == null -> "Baseline im Aufbau"
-        z == null -> "–"
-        def.log -> "${Fmt.signed((v / base.center - 1) * 100)} % · z ${Fmt.signed(z, 1)}"
-        else -> "${def.fmtDelta(v - base.center)} · z ${Fmt.signed(z, 1)}"
-    }
-    Column(
-        modifier
-            .clip(RoundedCornerShape(20.dp))
-            .background(bg)
-            .pressable(onClick, haptic = true)
-            .padding(horizontal = 14.dp, vertical = 14.dp),
-    ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Dot(def.color, 5.dp)
-            Spacer(Modifier.width(6.dp))
-            Text(def.label.uppercase(), style = T.label, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        }
-        Spacer(Modifier.height(8.dp))
-        CountUp(v, { def.fmt(it) }, def.unitLabel, T.xl.copy(fontSize = 26.sp))
-        Spacer(Modifier.height(2.dp))
-        Delta(delta, tone, up = if (z == null || kotlin.math.abs(z) < 0.5) null else z > 0)
-        Spacer(Modifier.height(G.s2))
-        Sparkline(spark, def.color, Modifier.fillMaxWidth().height(28.dp), band = base?.let { it.lo to it.hi })
     }
 }
 

@@ -31,7 +31,11 @@ data class HealthDay(
     val epochDay: Long get() = LocalDate.parse(date).toEpochDay()
 }
 
-data class DaySeries(val stress: List<Sample>, val bb: List<Sample>, val hr: List<Sample>, val startTs: Long, val endTs: Long)
+data class DaySeries(
+    val stress: List<Sample>, val bb: List<Sample>, val hr: List<Sample>, val startTs: Long, val endTs: Long,
+    /** steps per minute sample (same plausibility filter as the daily sum) */
+    val steps: List<Sample> = emptyList(),
+)
 
 object Health {
     private const val LOCAL_DAY = "date(ts, 'unixepoch', 'localtime')"
@@ -181,7 +185,9 @@ object Health {
             .mapNotNull { r -> r[1].num()?.let { Sample(r[0].lng()!!, it) } }
         val hr = db.query("SELECT ts, hr FROM minute_samples WHERE hr IS NOT NULL AND ts >= ? AND ts < ? ORDER BY ts", listOf(a, b))
             .map { r -> Sample(r[0].lng()!!, r[1].num()!!) }
-        return DaySeries(metric("stress"), metric("body_battery"), hr, a, b)
+        val steps = db.query("SELECT ts, steps FROM minute_samples WHERE steps BETWEEN 1 AND 400 AND ts >= ? AND ts < ? ORDER BY ts", listOf(a, b))
+            .map { r -> Sample(r[0].lng()!!, r[1].num()!!) }
+        return DaySeries(metric("stress"), metric("body_battery"), hr, a, b, steps)
     }
 }
 
