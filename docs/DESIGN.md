@@ -1,4 +1,35 @@
-# Gapmin Design System (v2, „Instrument“)
+# Gapmin Design System (v3, „Antwort. Beleg. Tiefe.“)
+
+**v3 (0.5)** baut auf v2 auf und ordnet jede Ansicht in drei Ebenen:
+1. **Antwort** – Urteil in einem Satz und vier Kennzahlen, oben (Heute: Tagesform mit 2×2-Kacheln).
+2. **Beleg** – genau ein Diagramm mit einer Zeitachse und einem Cursor (Heute: „Tagesspuren“ statt vier Einzelkarten).
+3. **Tiefe** – Statistik, Methodik, alle Kennzahlen nur per Antippen (Schlaf/Trends: „Auffällig“ oben, „Alle Kennzahlen“ eingeklappt).
+
+### Farbe in drei Rollen (v3)
+- **Identität:** eine Farbe pro Messgröße – Puls `#F0587A`, Stress `#CF9010`, Body Battery `#00A5A0`, Schritte/Aktivität `#3A86F0`,
+  HRV `#9887EF`, Schlaf `#6A4CE2`. Die vier Tageskanäle sind paarweise auf Farbsehschwäche geprüft (ΔE ≥ 8,6). Schlafphasen
+  Tief `#6A4CE2`, Leicht `#338CED`, REM `#D96BC4`, Wach `#BF8E2F` (Phase = Farbe und Höhe).
+- **Menge:** ein Farbton von schwach bis satt (`G.mix`): Stress-Kategorien, HF-Zonen Z1–Z5 als Puls-Rampe, Strecken-Heatmaps in der
+  Lauftyp- bzw. Pulsfarbe. Kein Regenbogen. Divergierend nur mit grauer Mitte (Form: Fitness ↔ Ermüdung).
+- **Wertung:** reserviert (gut `#0AAC23`, Achtung `#FBB315`, ernst `#F18A59`, kritisch `#DC3C3D`) und nur als `StatusPill`
+  (Symbol + Wort). Nie als Schriftfarbe einer Zahl oder eines Urteils, nie als Linie. Abweichungen innerhalb ±1 SD bleiben neutral
+  (`zStatus`).
+- `text2` 72 %, `text3` 52 % Weiß (≥ 4,5 : 1). Volt nur für aktiv, Fokus, Haupt-Knopf und den Jetzt-Strich.
+
+### Schrift (v3)
+Zahl (Inter Light), Text (Inter), Instrument (JetBrains Mono). Mono nur für Abschnittstitel (Großbuchstaben), Achsen (10 sp) und
+Statistik; kleine Namen (Kacheln, Tabellen) sind `T.name` (Inter 12, nicht versal). Meta-Zeilen ergänzen den Titel.
+
+### Diagramme (v3)
+1. Eine Zeitachse pro Seite. 2. Eine y-Achse pro Diagramm (Rate und Summe nie gemischt). 3. Lücken bleiben Lücken.
+4. Schöne Ticks, höchstens drei Hilfslinien. 5. Direkt beschriften bis vier Reihen. 6. Bezug: Normalbereich als graues Band,
+heute als Punkt mit Ring. 7. Glow nur an der Hauptlinie. 8. Einzeichnen beim ersten Erscheinen, keine Dauer-Animation.
+
+Konzept mit Mockups: Projekt-Dokument `claude/design-konzept-v3.md`. Die folgenden v2-Abschnitte gelten weiter, soweit v3 nichts anderes sagt.
+
+---
+
+## v2-Grundlage („Instrument“)
 
 Extrem modern, minimalistisch, komplett dunkel, wissenschaftlich. Die Daten sind der Inhalt, die Oberfläche tritt zurück.
 v2 (0.4): rahmenlose Flächen, Monospace als „Instrumentenschicht“ für Beschriftungen, Achsen und Statistik, Bildschirmtitel,

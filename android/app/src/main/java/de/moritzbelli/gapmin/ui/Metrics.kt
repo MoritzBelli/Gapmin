@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
@@ -125,12 +126,22 @@ fun <T> MetricDef<T>.baseline(items: List<T>, i: Int, dayOf: (T) -> Long, window
     return Baseline(xs.size, mu, sqrt(xs.sumOf { (it - mu) * (it - mu) } / (xs.size - 1)), log)
 }
 
+/**
+ * Assessment of a deviation (v3): inside ±1 SD neutral; outside only coloured when the direction has a meaning
+ * (better ≠ 0), else caution from 2 SD. Favourable deviations are good, unfavourable caution (1–2 SD) or bad (≥ 2 SD).
+ */
+fun zStatus(z: Double?, better: Int): Status? = when {
+    z == null || abs(z) < 1.0 -> null
+    better == 0 -> if (abs(z) >= 2.0) Status.CAUTION else null
+    (z > 0) == (better > 0) -> Status.GOOD
+    abs(z) >= 2.0 -> Status.BAD
+    else -> Status.CAUTION
+}
+
+/** Marker colour for a deviation: white when unremarkable, else the status colour. */
 fun zTone(z: Double?, better: Int): Color = when {
     z == null -> G.text3
-    better == 0 -> if (abs(z) >= 1.5) G.zone4 else G.text2
-    abs(z) < 0.5 -> G.text2
-    (z > 0) == (better > 0) -> G.good
-    else -> G.bad
+    else -> zStatus(z, better)?.color ?: G.text1
 }
 
 /** Card with a list of metric rows sharing one time axis (newest item first). */
@@ -197,7 +208,7 @@ fun <T> MetricRow(def: MetricDef<T>, items: List<T>, selected: Int, dateOf: (T) 
             Row(verticalAlignment = Alignment.CenterVertically) {
                 ZBar(z, tone, Modifier.weight(1f).height(12.dp))
                 Spacer(Modifier.width(G.s3))
-                Text(delta, style = T.unit, color = tone, maxLines = 1)
+                Text(delta, style = T.unit, color = G.text2, maxLines = 1)
             }
         }
         if (info.isNotEmpty()) InfoPanel(infoOpen, info, Modifier.padding(horizontal = G.s1).padding(bottom = G.s2))
@@ -242,8 +253,11 @@ fun <T> BaselineOverview(
     dateOf: (T) -> String,
     dayOf: (T) -> Long,
     trailing: String? = null,
+    /** v3: starts closed with only the head; the "Auffällig" card above carries the remarkable values. */
+    collapsible: Boolean = false,
 ) {
     val item = items.getOrNull(selected) ?: return
+    var expanded by remember(collapsible) { mutableStateOf(!collapsible) }
     val rows = remember(sections, items, selected) {
         sections.flatMap { sec ->
             sec.defs.mapIndexed { i, d ->
@@ -265,7 +279,22 @@ fun <T> BaselineOverview(
         "Grün: besser, rot: schlechter als gewöhnlich (ab 0,5 SD); grau: neutral oder keine Richtung. Zeile antippen für Details."
 
     GCard(padding = G.s4) {
-        Box(Modifier.padding(horizontal = G.s1)) { CardHead(title, trailing, info = info) }
+        if (collapsible) {
+            Row(
+                Modifier.fillMaxWidth().heightIn(min = 40.dp).pressable({ expanded = !expanded }).padding(horizontal = G.s1),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(title.uppercase(), style = T.label, color = G.text2, modifier = Modifier.weight(1f), maxLines = 1)
+                Text("${rows.size} Werte · ${trailing ?: ""}", style = T.stat, color = G.text3, maxLines = 1)
+                Spacer(Modifier.width(G.s2))
+                Text(if (expanded) "–" else "+", style = T.md, color = G.text2)
+            }
+        } else {
+            Box(Modifier.padding(horizontal = G.s1)) { CardHead(title, trailing, info = info) }
+        }
+        AnimatedVisibility(expanded, enter = expandVertically(tween(G.T_SLOW, easing = G.easeOut)) + fadeIn(), exit = shrinkVertically() + fadeOut()) {
+        Column {
+        if (collapsible) Spacer(Modifier.height(G.s2))
         Canvas(
             Modifier
                 .fillMaxWidth()
@@ -284,17 +313,18 @@ fun <T> BaselineOverview(
                     }
                 },
         ) {
-            val labelW = size.width * 0.37f
-            val valW = 64.dp.toPx()
+            val labelW = size.width * 0.44f
+            val valW = 70.dp.toPx()
             val gap = 8.dp.toPx()
             val bx0 = labelW + gap
             val bx1 = size.width - valW - gap
             fun x(z: Double) = bx0 + ((z.coerceIn(-3.0, 3.0) + 3.0) / 6.0 * (bx1 - bx0)).toFloat()
             val headStyle = T.label
             // band ±1 SD and zero line through the whole diagram
-            drawRoundRect(G.surface3.copy(alpha = 0.55f), Offset(x(-1.0), 0f), Size(x(1.0) - x(-1.0), size.height), CornerRadius(4.dp.toPx()))
+            // quiet scale: faint ±1 SD band, hairlines at ±2 SD and 0 (v3: a dot per row instead of coloured bars)
+            drawRoundRect(G.surface2, Offset(x(-1.0), 0f), Size(x(1.0) - x(-1.0), size.height), CornerRadius(4.dp.toPx()))
             for (t in listOf(-2.0, 2.0)) drawLine(G.hairline, Offset(x(t), 0f), Offset(x(t), size.height), 1.dp.toPx())
-            drawLine(G.hairlineStrong, Offset(x(0.0), 0f), Offset(x(0.0), size.height), 1.dp.toPx())
+            drawLine(G.hairline, Offset(x(0.0), 0f), Offset(x(0.0), size.height), 1.dp.toPx())
 
             var y = 0f
             for ((i, r) in rows.withIndex()) {
@@ -311,11 +341,10 @@ fun <T> BaselineOverview(
                 val lt = measurer.measure(r.def.label, ls, overflow = TextOverflow.Ellipsis, softWrap = false, maxLines = 1, constraints = Constraints(maxWidth = (labelW - 4.dp.toPx()).toInt().coerceAtLeast(1)))
                 drawText(lt, topLeft = Offset(4.dp.toPx(), cy - lt.size.height / 2f))
                 if (r.z != null) {
-                    val zEnd = x(r.z * reveal.value)
-                    val x0 = x(0.0)
-                    val bh = 7.dp.toPx()
-                    drawRoundRect(tone.copy(alpha = 0.85f), Offset(minOf(x0, zEnd), cy - bh / 2), Size(maxOf(abs(zEnd - x0), 2.dp.toPx()), bh), CornerRadius(3.dp.toPx()))
-                    drawCircle(tone, 3.dp.toPx(), Offset(zEnd, cy))
+                    val p = Offset(x(r.z * reveal.value), cy)
+                    drawLine(G.hairline, Offset(bx0, cy), Offset(bx1, cy), 1.dp.toPx())
+                    drawCircle(G.panelSolid, 5.5.dp.toPx(), p)
+                    drawCircle(tone, 4.dp.toPx(), p)
                 } else {
                     drawCircle(G.text3.copy(alpha = 0.5f), 1.5.dp.toPx(), Offset(x(0.0), cy))
                 }
@@ -343,12 +372,17 @@ fun <T> BaselineOverview(
                         Text(r.def.label, style = T.sm, color = G.text1, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
                         ValueUnit(r.def.fmt(r.v), r.def.unitLabel, T.xl.copy(fontSize = 20.sp))
                     }
-                    Text(deltaText(r.def, r.v, r.base, r.z), style = T.unit, color = tone, modifier = Modifier.padding(top = 4.dp))
+                    Row(Modifier.padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text(deltaText(r.def, r.v, r.base, r.z), style = T.unit, color = G.text2)
+                        zStatus(r.z, r.def.better)?.let { st -> Spacer(Modifier.width(G.s2)); StatusPill(statusWord(r.z, r.def.better), st) }
+                    }
                     if (txt.isNotEmpty()) Text(txt, style = T.unit, color = G.text3, modifier = Modifier.padding(top = G.s2))
                     Spacer(Modifier.height(G.s3))
                     TrendBlock(r.def, items, selected, r.base, dateOf, dayOf)
                 }
             }
+        }
+        }
         }
     }
 }
@@ -362,17 +396,17 @@ fun ZBar(z: Double?, color: Color, modifier: Modifier = Modifier) {
         fun x(v: Float) = (v + 3f) / 6f * size.width
         drawLine(G.hairline, Offset(0f, cy), Offset(size.width, cy), 1.dp.toPx())
         drawRoundRect(
-            G.surface3,
+            G.surface2,
             topLeft = Offset(x(-1f), cy - 3.dp.toPx()),
             size = Size(x(1f) - x(-1f), 6.dp.toPx()),
             cornerRadius = CornerRadius(3.dp.toPx()),
         )
         for (t in listOf(-2f, 2f)) drawLine(G.hairlineStrong, Offset(x(t), cy - 3.dp.toPx()), Offset(x(t), cy + 3.dp.toPx()), 1.dp.toPx())
-        drawLine(G.text3, Offset(x(0f), cy - 5.dp.toPx()), Offset(x(0f), cy + 5.dp.toPx()), 1.dp.toPx())
+        drawLine(G.hairlineStrong, Offset(x(0f), cy - 5.dp.toPx()), Offset(x(0f), cy + 5.dp.toPx()), 1.dp.toPx())
         if (z != null) {
             val c = Offset(x(pos), cy)
-            drawCircle(color.copy(alpha = 0.22f), 7.dp.toPx(), c)
-            drawCircle(color, 3.5.dp.toPx(), c)
+            drawCircle(G.panelSolid, 5.5.dp.toPx(), c)
+            drawCircle(color, 4.dp.toPx(), c)
         }
     }
 }
@@ -602,5 +636,65 @@ fun Totals(totals: List<Triple<String, String, String>>, modifier: Modifier = Mo
                 ValueUnit(v, u, T.xxl)
             }
         }
+    }
+}
+
+
+/** Word for a status pill of a deviation. */
+fun statusWord(z: Double?, better: Int): String = when {
+    z == null -> ""
+    better == 0 -> if (z > 0) "Ungewöhnlich hoch" else "Ungewöhnlich niedrig"
+    (z > 0) == (better > 0) -> "Besser als üblich"
+    else -> if (z > 0) "Erhöht" else "Unter Normal"
+}
+
+
+/**
+ * v3 "Auffällig": only the values outside ±1 SD of their own baseline, strongest first (at most `max`).
+ * Each row: name, the position on a quiet z-scale (−3…+3) and the value with its deviation.
+ */
+@Composable
+fun <T> OutlierCard(
+    title: String,
+    sections: List<MetricSection<T>>,
+    items: List<T>,
+    selected: Int,
+    dayOf: (T) -> Long,
+    trailing: String? = null,
+    max: Int = 5,
+) {
+    val item = items.getOrNull(selected) ?: return
+    val rows = remember(sections, items, selected) {
+        sections.flatMap { it.defs }.mapNotNull { d ->
+            val v = d.get(item)?.takeIf { it.isFinite() } ?: return@mapNotNull null
+            val b = d.baseline(items, selected, dayOf) ?: return@mapNotNull null
+            val z = b.z(v) ?: return@mapNotNull null
+            if (abs(z) < 1.0) null else Triple(d, v, z)
+        }.sortedByDescending { abs(it.third) }
+    }
+    GCard(padding = G.s4) {
+        Box(Modifier.padding(horizontal = G.s1)) { CardHead(title, trailing) }
+        if (rows.isEmpty()) {
+            Text("Alle Werte im üblichen Bereich (±1 SD).", style = T.sm, color = G.text2, modifier = Modifier.padding(horizontal = G.s1))
+            return@GCard
+        }
+        for ((i, r) in rows.take(max).withIndex()) {
+            val (d, v, z) = r
+            if (i > 0) Hairline()
+            Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(horizontal = G.s1, vertical = G.s2), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text(d.label, style = T.sm, color = G.text1, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    zStatus(z, d.better)?.let { Spacer(Modifier.height(3.dp)); StatusPill(statusWord(z, d.better), it) }
+                }
+                Spacer(Modifier.width(G.s3))
+                ZBar(z, zTone(z, d.better), Modifier.width(96.dp).height(14.dp))
+                Spacer(Modifier.width(G.s3))
+                Column(Modifier.width(76.dp), horizontalAlignment = Alignment.End) {
+                    ValueUnit(d.fmt(v), d.unitLabel, T.md)
+                    Text("z ${Fmt.signed(z, 1)}", style = T.stat, color = G.text3, maxLines = 1)
+                }
+            }
+        }
+        if (rows.size > max) Text("+ ${rows.size - max} weitere unter „Alle Kennzahlen“", style = T.stat, color = G.text3, modifier = Modifier.padding(start = G.s1, top = G.s2))
     }
 }

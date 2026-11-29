@@ -221,7 +221,7 @@ private fun PmcChart(days: List<LoadDay>) {
             val v = days[i].tsb
             val h = (abs(v) / tsbMax).toFloat() * botH / 2
             drawRect(
-                (if (v >= 0) G.good else G.caution).copy(alpha = 0.75f),
+                (if (v >= 0) G.fitness else G.fatigue).copy(alpha = 0.75f),
                 Offset(x(i) - bw / 2, if (v >= 0) zero - h else zero), Size(bw, h),
             )
         }
@@ -248,7 +248,7 @@ private fun PmcChart(days: List<LoadDay>) {
         listOf(
             Triple("Fitness", "CTL 42 T", G.fitness),
             Triple("Ermüdung", "ATL 7 T", G.fatigue),
-            Triple("Form", "TSB", G.good),
+            Triple("Form", "TSB", G.form),
         ),
     )
 }
@@ -281,7 +281,7 @@ private fun LoadCard(t: TrainingSummary, garmin: GarminDaily, modifier: Modifier
                 "Monotonie" to (t.monotony?.let { Fmt.num(it, 2) } ?: "–"),
                 "Strain" to (t.strain?.let { Fmt.num(it) } ?: "–"),
             ),
-            tone = { i -> if (i == 2 && (t.monotony ?: 0.0) > 2.0) G.caution else G.text1 },
+            
         )
         if (garmin.acuteLoad != null || garmin.trainingStatus != null) {
             Spacer(Modifier.height(G.s2))
@@ -331,7 +331,7 @@ private fun IntensityCard(t: TrainingSummary, modifier: Modifier) {
             }
             Column(horizontalAlignment = Alignment.End) {
                 Label("PI")
-                ValueUnit(tid.pi?.let { Fmt.num(it, 2) } ?: "–", "a. U.", T.xl, color = if ((tid.pi ?: 0.0) > 2) G.good else G.text1)
+                ValueUnit(tid.pi?.let { Fmt.num(it, 2) } ?: "–", "a. U.", T.xl, color = G.text1)
             }
         }
         Spacer(Modifier.height(G.s3))

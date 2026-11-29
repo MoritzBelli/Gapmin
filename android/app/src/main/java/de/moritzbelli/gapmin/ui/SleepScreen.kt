@@ -227,7 +227,7 @@ private val SLEEP_TRENDS = listOf(
 @Composable
 internal fun SleepTrends(nights: List<SleepNight>, selected: Int, sri: Map<String, Double> = emptyMap()) {
     val defs = remember(sri) { if (sri.isEmpty()) SLEEP_TRENDS else SLEEP_TRENDS + sriDef(sri) }
-    TrendsCard("Langzeittrends", defs, nights, selected, nightDay, nightDate)
+    TrendsList("Langzeittrends", defs, nights, selected, nightDay, nightDate)
 }
 
 /** Sleep Regularity Index per night (7 days ending with it), Phillips et al. 2017. */
@@ -382,20 +382,20 @@ fun SleepScreen(
         item(key = "strip") { NightStrip(nights, selected, onSelect) }
         item(key = "score") { Box(Modifier.reveal(reveal, "score", 0)) { ScoreCard(nights, selected, sleepGoalMin) } }
         item(key = "hypno") { Box(Modifier.reveal(reveal, "hypno", 1)) { HypnoCard(nights, selected) } }
-        item(key = "rhythm") { Box(Modifier.reveal(reveal, "rhythm", 2)) { RhythmCard(nights, selected) } }
+        item(key = "rhythm") { Box(Modifier.reveal(reveal, "rhythm", 3)) { RhythmCard(nights, selected) } }
         item(key = "trends") { Box(Modifier.reveal(reveal, "trends", 3)) { SleepTrends(nights, selected, insights.sri) } }
         item(key = "derivation") { Box(Modifier.reveal(reveal, "derivation", 4)) { DerivationCard(n) } }
+        val sections = listOf(
+            MetricSection("Dauer & Timing", TIMING_DEFS + listOfNotNull(sriMetric)),
+            MetricSection("Kontinuität", CONTINUITY_DEFS),
+            MetricSection("Architektur", ARCH_DEFS),
+            MetricSection("Autonome Physiologie", AUTONOMIC_DEFS),
+            MetricSection("Atmung & Sauerstoff", BREATHING_DEFS),
+        ) + (if (nights.any { it.garmin.isNotEmpty() }) listOf(MetricSection("Garmin-Bewertung", GARMIN_DEFS)) else emptyList())
+        // v3: the remarkable values first, everything else one tap deeper
+        item(key = "outliers") { Box(Modifier.reveal(reveal, "outliers", 2)) { OutlierCard("Auffällig", sections, nights, selected, nightDay, trailing = "vs. 28 Nächte") } }
         item(key = "metrics") {
-            BaselineOverview(
-                "Kennzahlen", listOf(
-                    MetricSection("Dauer & Timing", TIMING_DEFS + listOfNotNull(sriMetric)),
-                    MetricSection("Kontinuität", CONTINUITY_DEFS),
-                    MetricSection("Architektur", ARCH_DEFS),
-                    MetricSection("Autonome Physiologie", AUTONOMIC_DEFS),
-                    MetricSection("Atmung & Sauerstoff", BREATHING_DEFS),
-                ) + (if (nights.any { it.garmin.isNotEmpty() }) listOf(MetricSection("Garmin-Bewertung", GARMIN_DEFS)) else emptyList()),
-                nights, selected, nightDate, nightDay, trailing = "vs. 28 Tage",
-            )
+            BaselineOverview("Alle Kennzahlen", sections, nights, selected, nightDate, nightDay, trailing = "vs. 28 Nächte", collapsible = true)
         }
     }
 }
@@ -431,22 +431,22 @@ private fun ScoreCard(nights: List<SleepNight>, selected: Int, sleepGoalMin: Dou
             Text("GAPMIN-SCHLAFSCORE", style = T.label, color = G.text2, modifier = Modifier.weight(1f))
             InfoButton(infoOpen, { infoOpen = !infoOpen })
         }
-        Box(Modifier.fillMaxWidth().padding(vertical = G.s2), contentAlignment = Alignment.Center) {
-            ScoreRing(n.score, color, Modifier.size(184.dp), fontSize = 64.sp)
-        }
-        Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-            Text(n.label, style = T.lg.copy(fontSize = 24.sp), color = color)
-            Spacer(Modifier.height(2.dp))
-            Text(
-                "${Fmt.time(n.onsetTs)} – ${Fmt.time(n.wakeTs)} · ${Fmt.hm(n.tstMin)} h" + (n.garminScore?.let { " · Garmin $it" } ?: ""),
-                style = T.stat, color = G.text2,
-            )
-            if (sleepGoalMin != null && sleepGoalMin > 0) {
-                val pct = n.tstMin / sleepGoalMin * 100
+        // v3: compact ring beside the answer; the ring carries the sleep identity colour, the verdict is a pill
+        Row(Modifier.fillMaxWidth().padding(vertical = G.s2), verticalAlignment = Alignment.CenterVertically) {
+            ScoreRing(n.score, color, Modifier.size(128.dp), fontSize = 44.sp)
+            Spacer(Modifier.width(G.s4))
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(n.label, style = T.lg.copy(fontSize = 22.sp))
+                val st = when { n.score >= 80 -> Status.GOOD; n.score >= 60 -> Status.CAUTION; else -> Status.BAD }
+                StatusPill(when (st) { Status.GOOD -> "Gut"; Status.CAUTION -> "Mäßig"; else -> "Schwach" }, st)
                 Text(
-                    "Schlafziel ${Fmt.hm(sleepGoalMin)} h · ${Fmt.num(pct)} % erreicht",
-                    style = T.stat, color = if (pct >= 100) G.good else G.text3,
+                    "${Fmt.time(n.onsetTs)} – ${Fmt.time(n.wakeTs)} · ${Fmt.hm(n.tstMin)} h" + (n.garminScore?.let { " · Garmin $it" } ?: ""),
+                    style = T.stat, color = G.text2,
                 )
+                if (sleepGoalMin != null && sleepGoalMin > 0) {
+                    val pct = n.tstMin / sleepGoalMin * 100
+                    Text("Ziel ${Fmt.hm(sleepGoalMin)} h · ${Fmt.num(pct)} %", style = T.stat, color = G.text3)
+                }
             }
         }
         InfoPanel(infoOpen, info)
@@ -454,7 +454,7 @@ private fun ScoreCard(nights: List<SleepNight>, selected: Int, sleepGoalMin: Dou
         Row(Modifier.fillMaxWidth()) {
             StatCell("Ø 7 N.", d7?.let { Fmt.num(it.mean) } ?: "–", d7?.let { "± ${Fmt.num(it.sd, 1)}" } ?: "", Modifier.weight(1f), T.xl.copy(fontSize = 22.sp))
             StatCell("Baseline 28 N.", d28?.let { Fmt.num(it.mean) } ?: "–", d28?.let { "± ${Fmt.num(it.sd, 1)}" } ?: "", Modifier.weight(1f), T.xl.copy(fontSize = 22.sp))
-            StatCell("Perzentil 90 N.", rank?.let { "P${it.roundToInt()}" } ?: "–", "", Modifier.weight(1f), T.xl.copy(fontSize = 22.sp))
+            StatCell("Rang (90 N.)", rank?.let { "P${it.roundToInt()}" } ?: "–", "", Modifier.weight(1f), T.xl.copy(fontSize = 22.sp))
         }
         if (n.factors.isNotEmpty()) {
             Spacer(Modifier.height(G.s4))
@@ -786,13 +786,6 @@ private fun RhythmCard(nights: List<SleepNight>, selected: Int) {
                 "Bilanz 7 N." to (r.balance7?.let { signedHm(it) } ?: "–"),
                 "Streuung" to (r.tstSd7?.let { "± ${Fmt.hm(it)} h" } ?: "–"),
             ),
-            tone = { i ->
-                when {
-                    i == 0 && (r.sjlMin ?: 0.0) > 60 -> G.caution
-                    i == 2 && (r.balance7 ?: 0.0) < -120 -> G.caution
-                    else -> G.text1
-                }
-            },
         )
         Spacer(Modifier.height(G.s4))
         SleepWindows(nights, selected)
