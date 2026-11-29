@@ -47,6 +47,8 @@ import androidx.compose.ui.unit.dp
 import de.moritzbelli.gapmin.UiState
 import de.moritzbelli.gapmin.core.Fmt
 import de.moritzbelli.gapmin.core.ImportProgress
+import de.moritzbelli.gapmin.core.Profile
+import de.moritzbelli.gapmin.core.WatchInfo
 import kotlin.math.roundToInt
 
 class DataActions(
@@ -120,6 +122,10 @@ fun DataScreen(state: UiState, actions: DataActions, listState: LazyListState, b
                 }
             }
         }
+        state.watch?.let { w -> item { WatchCard(w) } }
+        if (state.profile.heightCm != null || state.profile.weightKg != null || state.profile.sleepGoalMin != null) {
+            item { ProfileCard(state.profile) }
+        }
         item { NasCard(state, actions) }
         item {
             GCard {
@@ -144,6 +150,56 @@ fun DataScreen(state: UiState, actions: DataActions, listState: LazyListState, b
                 TextButton(onClick = { confirmWipe = false }) { Text("Abbrechen", color = G.text2, style = T.md) }
             },
         )
+    }
+}
+
+private const val WATCH_INFO =
+    "Akkustand, wie die Uhr ihn bei jeder Synchronisierung an Gadgetbridge meldet. Verbrauch: Abfall seit dem letzten Laden " +
+        "(Anstieg um mindestens 2 %) pro Tag, ab 12 h Messdauer. Restlaufzeit: aktueller Stand bei gleichem Verbrauch. " +
+        "Aktivitäten mit GPS und Musik verbrauchen deutlich mehr."
+
+@Composable
+private fun WatchCard(w: WatchInfo) {
+    GCard {
+        CardHead(w.name ?: "Uhr", w.levelTs?.let { "Stand ${Fmt.dateTime(it)}" }, info = WATCH_INFO)
+        Spacer(Modifier.height(G.s2))
+        Row(Modifier.fillMaxWidth()) {
+            StatCell("Akku", Fmt.num(w.level), "%", Modifier.weight(1f))
+            StatCell("Verbrauch", w.drainPerDay?.let { Fmt.num(it, 1) } ?: "–", "%/Tag", Modifier.weight(1f))
+            StatCell("Restlaufzeit", w.daysLeft?.let { Fmt.num(it, if (it < 10) 1 else 0) } ?: "–", "Tage", Modifier.weight(1f))
+        }
+        if (w.history.size >= 2) {
+            Spacer(Modifier.height(G.s4))
+            Label("Verlauf ${Fmt.dayShortTs(w.history.first().ts)} – heute")
+            Spacer(Modifier.height(G.s2))
+            // one value per hour (last of the hour), so long gaps between syncs keep their width
+            val start = w.history.first().ts / 3600
+            val end = w.history.last().ts / 3600
+            val byHour = w.history.associate { it.ts / 3600 to it.value }
+            val values = (start..end).map { byHour[it] }
+            Sparkline(values.fillForward(), G.battery, Modifier.fillMaxWidth().height(56.dp), band = 0.0 to 100.0)
+        }
+    }
+}
+
+private fun List<Double?>.fillForward(): List<Double?> {
+    var last: Double? = null
+    return map { v -> (v ?: last).also { last = it } }
+}
+
+@Composable
+private fun ProfileCard(p: Profile) {
+    GCard {
+        CardHead("Profil", "aus Gadgetbridge")
+        Spacer(Modifier.height(G.s2))
+        Row(Modifier.fillMaxWidth()) {
+            StatCell("Größe", Fmt.num(p.heightCm), "cm", Modifier.weight(1f))
+            StatCell("Gewicht", Fmt.num(p.weightKg, 1), "kg", Modifier.weight(1f))
+            StatCell("BMI", Fmt.num(p.bmi, 1), "", Modifier.weight(1f))
+            StatCell("Schlafziel", p.sleepGoalMin?.let { Fmt.hm(it) } ?: "–", "h", Modifier.weight(1f))
+        }
+        Spacer(Modifier.height(G.s3))
+        Text("Änderst du die Werte in Gadgetbridge, übernimmt Gapmin sie beim nächsten Import.", style = T.sm, color = G.text3)
     }
 }
 

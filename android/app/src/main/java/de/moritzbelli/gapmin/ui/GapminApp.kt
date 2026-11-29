@@ -165,7 +165,7 @@ fun GapminApp(
                                     onOpen = { openRun = it.id },
                                     onGoToData = { tab = Tab.DATA },
                                 )
-                                Tab.SLEEP -> SleepScreen(state.nights, state.insights, night, { night = it }, sleepList, bottomPad, onGoToData = { tab = Tab.DATA })
+                                Tab.SLEEP -> SleepScreen(state.nights, state.insights, night, { night = it }, sleepList, bottomPad, onGoToData = { tab = Tab.DATA }, sleepGoalMin = state.profile.sleepGoalMin)
                                 Tab.TRENDS -> TrendsScreen(state.days, state.insights, trendsList, bottomPad, onGoToData = { tab = Tab.DATA })
                                 Tab.DATA -> DataScreen(state, actions, dataList, bottomPad)
                             }

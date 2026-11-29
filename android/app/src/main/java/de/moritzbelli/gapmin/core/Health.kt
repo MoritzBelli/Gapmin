@@ -26,10 +26,34 @@ data class HealthDay(
     val hrvNight: Double?, val hrvWeekly: Double?, val hrvLow: Double?, val hrvHigh: Double?, val hrvStatus: Int?,
     // breathing
     val spo2Avg: Double?, val spo2Min: Double?, val respAvg: Double?, val respMin: Double?, val respMax: Double?,
+    // distance (km), climbing (m) and resting metabolic rate (kcal per day, from the watch)
+    val distanceKm: Double? = null, val ascentM: Double? = null, val descentM: Double? = null, val rmr: Double? = null,
 ) {
+    /** Floors climbed as Garmin counts them (one floor = 3 m of ascent). */
+    val floors: Double? get() = ascentM?.let { Math.floor(it / FLOOR_M) }
+
+    /** Resting calories of the day: the RMR spread over the day, for today only up to now. */
+    fun restingKcal(now: Long = System.currentTimeMillis() / 1000, zone: ZoneId = ZoneId.systemDefault()): Double? {
+        val r = rmr ?: return null
+        val d = LocalDate.parse(date)
+        val a = d.atStartOfDay(zone).toEpochSecond()
+        val b = d.plusDays(1).atStartOfDay(zone).toEpochSecond()
+        return r * ((now - a).toDouble() / (b - a)).coerceIn(0.0, 1.0)
+    }
+
+    /** Total calories like Garmin shows them: active + resting. */
+    fun totalKcal(now: Long = System.currentTimeMillis() / 1000, zone: ZoneId = ZoneId.systemDefault()): Double? {
+        val rest = restingKcal(now, zone) ?: return null
+        return rest + (activeKcal ?: 0.0)
+    }
+
     /** WHO-weighted intensity minutes of the day: moderate + 2 × vigorous. */
     val imWeighted: Double? get() = if (imModerate == null && imVigorous == null) null else (imModerate ?: 0.0) + 2 * (imVigorous ?: 0.0)
     val epochDay: Long get() = LocalDate.parse(date).toEpochDay()
+
+    companion object {
+        const val FLOOR_M = 3.0
+    }
 }
 
 data class DaySeries(
@@ -73,22 +97,27 @@ object Health {
         val acc = java.util.TreeMap<String, Acc>(reverseOrder())
         fun put(d: String, k: String, x: Double?) { acc.getOrPut(d) { Acc() }.v[k] = x }
 
+        // a minute sample closes its interval (Garmin stamps the end), so the one at 00:00 still belongs to the day before,
+        // as in Gadgetbridge. This matters for the watch's sparse distance records, one of which comes at midnight.
+        val sampleDay = localDay.replace("ts", "(ts - 1)")
         db.forEach(
-            """SELECT $localDay d, AVG(hr), MIN(hr), MAX(hr), COUNT(hr),
-                      SUM(CASE WHEN steps >= 0 THEN steps END), SUM(CASE WHEN active_kcal >= 0 THEN active_kcal END)
+            """SELECT $sampleDay d, AVG(hr), MIN(hr), MAX(hr), COUNT(hr),
+                      SUM(CASE WHEN steps >= 0 THEN steps END), SUM(CASE WHEN active_kcal >= 0 THEN active_kcal END),
+                      SUM(CASE WHEN distance_cm >= 0 THEN distance_cm END)
                FROM minute_samples WHERE ts >= ? GROUP BY d""",
             listOf(from),
         ) { r ->
             val d = r[0].str() ?: return@forEach
             put(d, "hrAvg", r[1].num()); put(d, "hrMin", r[2].num()); put(d, "hrMax", r[3].num())
             put(d, "hrN", r[4].num()); put(d, "steps", r[5].num()); put(d, "kcal", r[6].num())
+            put(d, "dist", r[7].num()?.let { it / 100_000 })
         }
 
         db.forEach(
             """SELECT metric, $localDay d, AVG(value), MIN(value), MAX(value), COUNT(*), SUM(value),
                       SUM(value <= 25), SUM(value > 25 AND value <= 50), SUM(value > 50 AND value <= 75), SUM(value > 75)
                FROM metric_samples
-               WHERE ts >= ? AND metric IN ('stress', 'spo2', 'respiration', 'intensity_moderate', 'intensity_vigorous')
+               WHERE ts >= ? AND metric IN ('stress', 'spo2', 'respiration', 'intensity_moderate', 'intensity_vigorous', 'ascent', 'descent')
                GROUP BY metric, d""",
             listOf(from),
         ) { r ->
@@ -106,6 +135,8 @@ object Health {
                 "respiration" -> { put(d, "respAvg", avg); put(d, "respMin", mn); put(d, "respMax", mx) }
                 "intensity_moderate" -> put(d, "imMod", sum)
                 "intensity_vigorous" -> put(d, "imVig", sum)
+                "ascent" -> put(d, "asc", sum)
+                "descent" -> put(d, "desc", sum)
             }
         }
 
@@ -113,6 +144,12 @@ object Health {
         db.forEach("SELECT $localDay d, value FROM metric_samples WHERE metric = 'resting_hr' AND ts >= ? ORDER BY ts", listOf(from)) { r ->
             val d = r[0].str() ?: return@forEach
             put(d, "rhr", r[1].num())
+        }
+
+        // resting metabolic rate: the watch reports it with every sync, the last value of the day counts
+        db.forEach("SELECT $localDay d, value FROM metric_samples WHERE metric = 'rmr' AND ts >= ? ORDER BY ts", listOf(from)) { r ->
+            val d = r[0].str() ?: return@forEach
+            put(d, "rmr", r[1].num())
         }
 
         // Body Battery: charged / drained = sum of positive / negative steps within the day
@@ -157,6 +194,9 @@ object Health {
             // Gadgetbridge minute data has gaps (and -1 markers), so the export's day total is a lower bound too: keep the larger
             fun atLeast(k: String, x: Double?) { if (x != null && x > 0 && (a[k] == null || x > a[k]!!)) a[k] = x }
             atLeast("steps", j["totalSteps"].asDouble()); atLeast("kcal", j["activeKilocalories"].asDouble())
+            atLeast("dist", j["totalDistanceMeters"].asDouble()?.let { it / 1000 })
+            fill("asc", j["floorsAscendedInMeters"].asDouble()); fill("desc", j["floorsDescendedInMeters"].asDouble())
+            fill("rmr", j["bmrKilocalories"].asDouble())
             fill("imMod", j["moderateIntensityMinutes"].asDouble()); fill("imVig", j["vigorousIntensityMinutes"].asDouble())
             fill("hrMin", j["minHeartRate"].asDouble()); fill("hrMax", j["maxHeartRate"].asDouble())
             fill("rhr", (j["restingHeartRate"] ?: j["currentDayRestingHeartRate"]).asDouble())
@@ -200,6 +240,7 @@ object Health {
                 hrvNight = v["hrvNight"], hrvWeekly = v["hrvWeekly"], hrvLow = v["hrvLow"], hrvHigh = v["hrvHigh"],
                 hrvStatus = v["hrvStatus"]?.toInt(),
                 spo2Avg = v["spo2Avg"], spo2Min = v["spo2Min"], respAvg = v["respAvg"], respMin = v["respMin"], respMax = v["respMax"],
+                distanceKm = v["dist"], ascentM = v["asc"], descentM = v["desc"], rmr = v["rmr"],
             )
         }
     }

@@ -122,8 +122,14 @@ private val BREATH_DEFS = listOf(
 private fun activityDefs(week: Map<Long, Double>) = listOf(
     MetricDef<HealthDay>(
         "Schritte", { it.steps }, better = 1, color = G.activity,
-        ref = "Risiko-Plateau bei 8 000–10 000/Tag (< 60 J.), 6 000–8 000 (≥ 60 J.) (Paluch 2022)", refLo = 8000.0,
+        ref = "Risiko-Plateau bei 8 000–10 000/Tag (< 60 J.), 6 000–8 000 (≥ 60 J.) (Paluch 2022)",
     ),
+    MetricDef<HealthDay>(
+        "Distanz", { it.distanceKm }, unit = "km", digits = 1, better = 1, color = G.activity,
+        note = "Alle Aktivitätstypen der Uhr (Monitoring-Dateien), sonst Gadgetbridge.",
+    ),
+    MetricDef<HealthDay>("Stockwerke", { it.floors }, better = 1, color = G.activity, note = "Höhenmeter bergauf / 3 m, wie Garmin zählt."),
+    MetricDef<HealthDay>("Höhenmeter bergauf", { it.ascentM }, unit = "m", better = 1, color = G.activity),
     MetricDef<HealthDay>(
         "Intensitätsminuten (Tag)", { it.imWeighted }, unit = "min", better = 1, color = G.activity,
         note = "Moderat + 2 × intensiv, wie Garmin und WHO zählen.",
@@ -135,6 +141,14 @@ private fun activityDefs(week: Map<Long, Double>) = listOf(
     ),
     MetricDef<HealthDay>("Aktive Kalorien", { it.activeKcal }, unit = "kcal", better = 1, color = G.activity),
     MetricDef<HealthDay>(
+        "Kalorien gesamt", { it.totalKcal() }, unit = "kcal", color = G.activity,
+        note = "Aktive Kalorien + Grundumsatz der Uhr (heute anteilig bis jetzt).",
+    ),
+    MetricDef<HealthDay>(
+        "Grundumsatz (RMR)", { it.rmr }, unit = "kcal", color = G.text3,
+        note = "Ruheumsatz pro Tag, von der Uhr aus Alter, Größe, Gewicht und Geschlecht geschätzt.",
+    ),
+    MetricDef<HealthDay>(
         "Tragezeit (Puls)", { if (it.hrMinutes > 0) it.hrMinutes / 60.0 else null }, unit = "h", digits = 1, color = G.text3,
         note = "Stunden mit Pulsmessung. Unter etwa 20 h sind die Tagesmittel weniger vergleichbar.",
     ),
@@ -144,7 +158,7 @@ private fun activityDefs(week: Map<Long, Double>) = listOf(
 internal fun HealthTrends(days: List<HealthDay>, selected: Int, insights: Insights? = null) {
     val defs = remember(days, insights) {
         val a = activityDefs(weekIntensity(days))
-        val base = listOf(HEART_DEFS[0], HEART_DEFS[1], HEART_DEFS[4], STRESS_DEFS[0], STRESS_DEFS[2], STRESS_DEFS[4], a[0], a[2], BREATH_DEFS[2])
+        val base = listOf(HEART_DEFS[0], HEART_DEFS[1], HEART_DEFS[4], STRESS_DEFS[0], STRESS_DEFS[2], STRESS_DEFS[4], a[0], a[1], a[5], BREATH_DEFS[2])
         val t = insights?.training ?: return@remember base
         // training-derived series on the same day axis (see docs/research/training.md)
         val vo2 = t.vo2.associate { it.epochDay to it.value }

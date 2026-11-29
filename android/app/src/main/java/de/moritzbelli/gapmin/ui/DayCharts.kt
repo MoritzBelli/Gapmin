@@ -42,9 +42,6 @@ import java.time.LocalDate
 import java.time.LocalTime
 import java.time.ZoneId
 
-/** Steps per day at which the mortality benefit levels off for adults under 60 (Paluch 2022, Lancet Public Health). */
-internal const val STEP_GOAL = 8000.0
-
 /**
  * The day's intraday samples binned once for the dial and the single charts: 144 bins of 10 minutes
  * (heart rate mean/min/max, stress mean, steps sum) plus hourly steps.
@@ -223,8 +220,14 @@ private const val BB_INFO =
     "Body Battery (0–100), Firstbeats Schätzung der Energiereserve aus HRV, Stress, Aktivität und Schlaf. " +
         "Geladen/verbraucht = Summe der Anstiege bzw. Abfälle des Tages. Nicht unabhängig validiert, nur als Trend lesen."
 private const val STEPS_INFO =
-    "Balken: Schritte pro Stunde. Linie: kumulierte Schritte seit Mitternacht, gemessen am Ziel von 8 000 (gestrichelt). " +
-        "Ab etwa 8 000–10 000 Schritten pro Tag flacht der Rückgang des Sterberisikos ab (Paluch 2022, Meta-Analyse von 15 Kohorten)."
+    "Balken: Schritte pro Stunde. Linie: kumulierte Schritte seit Mitternacht. Die Distanz stammt aus den Monitoring-Dateien " +
+        "der Uhr (alle Aktivitätstypen), sonst aus Gadgetbridge."
+private const val ACTIVITY_INFO =
+    "Distanz: Summe aller Aktivitätstypen der Uhr (Gehen, Laufen, …) aus ihren Monitoring-Dateien. Die Uhr schreibt sie nur alle " +
+        "paar Stunden, daher kein Tagesverlauf.\n\n" +
+        "Stockwerke: Höhenmeter bergauf / 3 m, wie Garmin zählt (barometrischer Höhenmesser).\n\n" +
+        "Kalorien gesamt = aktive Kalorien + Ruhekalorien. Ruhekalorien: der Grundumsatz (RMR) der Uhr, gleichmäßig über den Tag " +
+        "verteilt, heute nur bis jetzt. Der RMR ist eine Schätzung aus Alter, Größe, Gewicht und Geschlecht."
 
 /** The day's single charts below the dial: heart rate, stress, Body Battery and steps on a shared 24-hour axis. */
 @Composable
@@ -236,6 +239,31 @@ internal fun DayCharts(d: HealthDay, b: DayBins, cursor: Float?, onCursor: (Floa
     BatteryCard(d, b, cursor, onCursor, nowMin, Modifier.reveal(reveal, "c-bb", order + 2))
     Spacer(Modifier.height(G.s3))
     StepsCard(d, b, cursor, onCursor, nowMin, Modifier.reveal(reveal, "c-steps", order + 3))
+    if (d.distanceKm != null || d.ascentM != null || d.rmr != null) {
+        Spacer(Modifier.height(G.s3))
+        ActivityCard(d, Modifier.reveal(reveal, "c-activity", order + 4))
+    }
+}
+
+@Composable
+private fun ActivityCard(d: HealthDay, modifier: Modifier) {
+    GCard(modifier, padding = G.s4) {
+        CardHead("Aktivität", null, info = ACTIVITY_INFO)
+        Spacer(Modifier.height(G.s2))
+        val total = d.totalKcal()
+        val rest = d.restingKcal()
+        StatRows(
+            listOf(
+                Triple("Distanz", d.distanceKm?.let { Fmt.num(it, if (it < 10) 2 else 1) } ?: "–", "km"),
+                Triple("Stockwerke", d.floors?.let { Fmt.num(it) } ?: "–", ""),
+                Triple("Höhenmeter", d.ascentM?.let { "↑ ${Fmt.num(it)}" } ?: "–", d.descentM?.let { "↓ ${Fmt.num(it)} m" } ?: "m"),
+                Triple("Kalorien gesamt", total?.let { Fmt.num(it) } ?: "–", "kcal"),
+                Triple("Aktiv", d.activeKcal?.let { Fmt.num(it) } ?: "–", "kcal"),
+                Triple("Ruhe", rest?.let { Fmt.num(it) } ?: "–", "kcal"),
+            ),
+            columns = 3,
+        )
+    }
 }
 
 @Composable
@@ -364,7 +392,7 @@ private fun BatteryCard(d: HealthDay, b: DayBins, cursor: Float?, onCursor: (Flo
 private fun StepsCard(d: HealthDay, b: DayBins, cursor: Float?, onCursor: (Float?) -> Unit, nowMin: Float?, modifier: Modifier) {
     val total = d.steps ?: b.stepsHour.sum().takeIf { it > 0 }
     GCard(modifier, padding = G.s4) {
-        CardHead("Schritte", total?.let { "${Fmt.num(it / STEP_GOAL * 100)} % von 8 000" }, info = STEPS_INFO)
+        CardHead("Schritte", d.distanceKm?.let { "${Fmt.num(it, if (it < 10) 2 else 1)} km" }, info = STEPS_INFO)
         val c = cursor
         val text = if (c != null && b.hasSteps) {
             val h = (c / 60f).toInt().coerceIn(0, 23)
@@ -376,7 +404,7 @@ private fun StepsCard(d: HealthDay, b: DayBins, cursor: Float?, onCursor: (Float
         Readout(text, c != null)
         if (!b.hasSteps) { Empty(b.loaded, if (total != null) "Nur Tagessumme, keine Minutenwerte." else null); return@GCard }
         val hourMax = (b.stepsHour.maxOrNull() ?: 0.0).coerceAtLeast(100.0) * 1.1
-        val cumTop = maxOf(STEP_GOAL, b.stepsUntil(1440f)) * 1.05
+        val cumTop = maxOf(1000.0, b.stepsUntil(1440f)) * 1.05
         val tickFmt: (Double) -> String = { v -> if (v >= 1000) "${Fmt.num(v / 1000, 1)}k" else Fmt.num(v) }
         IntradayChart(b, 0.0, hourMax, listOf(0.0, hourMax / 1.1 / 2, hourMax / 1.1), tickFmt, cursor, onCursor, nowMin) { x, y, limit, bottom ->
             val top = y(hourMax)
@@ -392,8 +420,6 @@ private fun StepsCard(d: HealthDay, b: DayBins, cursor: Float?, onCursor: (Float
                     Offset(x(h * 60f) + slot * 0.15f, y(v)), Size(slot * 0.7f, (bottom - y(v)).coerceAtLeast(1.dp.toPx())), CornerRadius(minOf(slot * 0.35f, 3.dp.toPx())),
                 )
             }
-            // goal line for the cumulative curve
-            drawLine(G.activity.copy(alpha = 0.6f), Offset(x(0f), yc(STEP_GOAL)), Offset(x(1440f), yc(STEP_GOAL)), 1.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(3f, 5f)))
             val cum = Path()
             var acc = 0.0
             cum.moveTo(x(0f), yc(0.0))
@@ -405,11 +431,6 @@ private fun StepsCard(d: HealthDay, b: DayBins, cursor: Float?, onCursor: (Float
                 cum.lineTo(x(m), yc(acc))
             }
             glowLine(cum, G.activity, 1.8.dp.toPx())
-            if (acc >= STEP_GOAL) {
-                // where the goal was reached
-                var s = 0.0
-                for (i in 0 until 144) { s += b.steps[i] ?: 0.0; if (s >= STEP_GOAL) { drawCircle(G.activity, 3.5.dp.toPx(), Offset(x(i * 10f + 10f), yc(STEP_GOAL))); break } }
-            }
         }
     }
 }

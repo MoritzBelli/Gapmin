@@ -20,6 +20,8 @@ import de.moritzbelli.gapmin.core.SleepJob
 import de.moritzbelli.gapmin.core.RunSummary
 import de.moritzbelli.gapmin.core.SleepNight
 import de.moritzbelli.gapmin.core.Stats
+import de.moritzbelli.gapmin.core.WatchInfo
+import de.moritzbelli.gapmin.core.Profile
 import de.moritzbelli.gapmin.core.TrackSample
 import de.moritzbelli.gapmin.data.AndroidSql
 import de.moritzbelli.gapmin.data.AppDatabase
@@ -51,6 +53,9 @@ data class UiState(
     val autoSync: Boolean = true,
     /** Display name of the remembered Gadgetbridge export (re-imported automatically when it changes). */
     val watchedExport: String? = null,
+    /** Watch battery and Gadgetbridge profile (height, weight, sleep goal). */
+    val watch: WatchInfo? = null,
+    val profile: Profile = Profile(null, null, null),
 )
 
 class AppViewModel(app: Application) : AndroidViewModel(app) {
@@ -83,6 +88,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 nasToken = Repo.getSetting(sql, "nas_token"),
                 autoSync = Repo.getSetting(sql, "auto_sync") != "0",
                 watchedExport = Repo.getSetting(sql, "export_name").ifEmpty { null },
+                watch = runCatching { Repo.watch(sql) }.getOrNull()?.takeIf { it.level != null },
+                profile = runCatching { Repo.profile(sql) }.getOrDefault(Profile(null, null, null)),
             )
         }
         _state.update { s.copy(busy = it.busy, notice = it.notice) }

@@ -191,6 +191,33 @@ private val BREATHING_DEFS = listOf(
     MetricDef<SleepNight>("Anteil SpO2 < 90 %", { it.physiology.spo2Below90?.times(100) }, unit = "%", digits = 1, better = -1, color = G.oxygen),
 )
 
+private fun gs(k: String): (SleepNight) -> Double? = { it.garmin[k] }
+
+/** Garmin's own assessment of the night (Firstbeat), as the watch reports it. */
+private val GARMIN_DEFS = listOf(
+    MetricDef<SleepNight>("Dauer (Garmin)", gs("duration"), better = 1, color = G.text2, ref = "Teilwert 0–100"),
+    MetricDef<SleepNight>("Qualität (Garmin)", gs("quality"), better = 1, color = G.text2, ref = "Teilwert 0–100"),
+    MetricDef<SleepNight>(
+        "Erholung (Garmin)", gs("recovery"), better = 1, color = G.text2, ref = "Teilwert 0–100",
+        note = "Garmins Einschätzung der nächtlichen Erholung aus HRV und Stress.",
+    ),
+    MetricDef<SleepNight>("Tiefschlaf (Garmin)", gs("deep"), better = 1, color = G.stageDeep, ref = "Teilwert 0–100"),
+    MetricDef<SleepNight>("Leichtschlaf (Garmin)", gs("light"), better = 1, color = G.stageLight, ref = "Teilwert 0–100"),
+    MetricDef<SleepNight>("REM (Garmin)", gs("rem"), better = 1, color = G.stageRem, ref = "Teilwert 0–100"),
+    MetricDef<SleepNight>("Wachzeit (Garmin)", gs("awake_time"), better = 1, color = G.stageAwake, ref = "Teilwert 0–100"),
+    MetricDef<SleepNight>("Unterbrechungen (Garmin)", gs("interruptions"), better = 1, color = G.stageAwake, ref = "Teilwert 0–100"),
+    MetricDef<SleepNight>("Unruhe (Garmin)", gs("restlessness"), better = 1, color = G.text2, ref = "Teilwert 0–100, hoch = ruhig"),
+    MetricDef<SleepNight>(
+        "Aufwachphasen (Garmin)", gs("awakenings"), better = -1, color = G.stageAwake,
+        note = "Von der Uhr gezählte Aufwachphasen. Gapmin zählt unter Kontinuität alle bzw. die über 5 min.",
+    ),
+    MetricDef<SleepNight>(
+        "Unruhige Momente", gs("restless"), better = -1, color = G.text2,
+        note = "Von der Uhr erkannte Bewegungen im Schlaf (Anzahl pro Nacht).",
+    ),
+    MetricDef<SleepNight>("Stress im Schlaf (Garmin)", gs("stress"), digits = 1, better = -1, color = G.stressRest, ref = "0–25 = Ruhe"),
+)
+
 /** Metrics offered in the long-term trend card. */
 private val SLEEP_TRENDS = listOf(
     SCORE_DEFS[0], TIMING_DEFS[0], TIMING_DEFS[4], TIMING_DEFS[5], CONTINUITY_DEFS[0], CONTINUITY_DEFS[2],
@@ -325,6 +352,8 @@ fun SleepScreen(
     listState: LazyListState,
     bottomPadding: Dp,
     onGoToData: () -> Unit,
+    /** Sleep goal from Gadgetbridge's user settings (minutes), if set. */
+    sleepGoalMin: Double? = null,
 ) {
     val n = nights.getOrNull(selected)
     val reveal = rememberReveal()
@@ -351,7 +380,7 @@ fun SleepScreen(
             ScreenHeader(if (selected == 0) "Letzte Nacht" else Fmt.dayShort(n.night), "Nacht zum ${Fmt.dayLong(n.night)}")
         }
         item(key = "strip") { NightStrip(nights, selected, onSelect) }
-        item(key = "score") { Box(Modifier.reveal(reveal, "score", 0)) { ScoreCard(nights, selected) } }
+        item(key = "score") { Box(Modifier.reveal(reveal, "score", 0)) { ScoreCard(nights, selected, sleepGoalMin) } }
         item(key = "hypno") { Box(Modifier.reveal(reveal, "hypno", 1)) { HypnoCard(nights, selected) } }
         item(key = "rhythm") { Box(Modifier.reveal(reveal, "rhythm", 2)) { RhythmCard(nights, selected) } }
         item(key = "trends") { Box(Modifier.reveal(reveal, "trends", 3)) { SleepTrends(nights, selected, insights.sri) } }
@@ -364,7 +393,7 @@ fun SleepScreen(
                     MetricSection("Architektur", ARCH_DEFS),
                     MetricSection("Autonome Physiologie", AUTONOMIC_DEFS),
                     MetricSection("Atmung & Sauerstoff", BREATHING_DEFS),
-                ),
+                ) + (if (nights.any { it.garmin.isNotEmpty() }) listOf(MetricSection("Garmin-Bewertung", GARMIN_DEFS)) else emptyList()),
                 nights, selected, nightDate, nightDay, trailing = "vs. 28 Tage",
             )
         }
@@ -372,7 +401,7 @@ fun SleepScreen(
 }
 
 @Composable
-private fun ScoreCard(nights: List<SleepNight>, selected: Int) {
+private fun ScoreCard(nights: List<SleepNight>, selected: Int, sleepGoalMin: Double?) {
     val n = nights[selected]
     val color by animateColorAsState(G.scoreColor(n.score.toDouble()), tween(G.T_SLOW), label = "score")
     val hist = remember(nights, selected) { nights.drop(selected) }
@@ -412,6 +441,13 @@ private fun ScoreCard(nights: List<SleepNight>, selected: Int) {
                 "${Fmt.time(n.onsetTs)} – ${Fmt.time(n.wakeTs)} · ${Fmt.hm(n.tstMin)} h" + (n.garminScore?.let { " · Garmin $it" } ?: ""),
                 style = T.stat, color = G.text2,
             )
+            if (sleepGoalMin != null && sleepGoalMin > 0) {
+                val pct = n.tstMin / sleepGoalMin * 100
+                Text(
+                    "Schlafziel ${Fmt.hm(sleepGoalMin)} h · ${Fmt.num(pct)} % erreicht",
+                    style = T.stat, color = if (pct >= 100) G.good else G.text3,
+                )
+            }
         }
         InfoPanel(infoOpen, info)
         Spacer(Modifier.height(G.s4))

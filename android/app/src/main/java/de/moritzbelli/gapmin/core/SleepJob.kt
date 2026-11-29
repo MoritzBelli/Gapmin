@@ -105,6 +105,12 @@ object SleepJob {
 
                     val r = Sleep.scoreNight(m, p, b, Regularity(onsets.size, spread, mid))
                     val garmin = samples(db, "garmin_sleep_score", m.wake - 3 * 3600, m.wake + 8 * 3600).firstOrNull()?.value
+                    // Garmin's own assessment of the night (sub-scores, awakenings, restless moments), stored with the wake-up
+                    val garminDetails = linkedMapOf<String, Double>()
+                    db.forEach(
+                        "SELECT metric, value FROM metric_samples WHERE metric LIKE 'gsleep_%' AND device_id = ? AND ts >= ? AND ts <= ? ORDER BY ts",
+                        listOf(device, m.wake - 3 * 3600, m.wake + 8 * 3600),
+                    ) { r -> val k = r[0].str()!!.removePrefix("gsleep_"); val v = r[1].num(); if (v != null) garminDetails.putIfAbsent(k, v) }
 
                     val details = linkedMapOf(
                         "hypnogram" to m.segments.map {
@@ -126,6 +132,7 @@ object SleepJob {
                         "factors" to r.factors,
                         "label" to r.label,
                         "provisional" to r.provisional,
+                        "garmin" to garminDetails,
                     )
                     val c = r.components
                     upsert.run(

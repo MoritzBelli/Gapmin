@@ -52,7 +52,39 @@ data class SleepNight(
     val factors: List<String>,
     val label: String,
     val provisional: Boolean,
+    /** Garmin's assessment of the night: sub-scores (0–100) and stress, awakenings, restless (see GadgetbridgeImport.SLEEP_STATS). */
+    val garmin: Map<String, Double> = emptyMap(),
 )
+
+/** The watch: battery level with its course and the drain since the last charge. */
+data class WatchInfo(
+    val name: String?, val level: Double?, val levelTs: Long?,
+    /** % per day since the last charge (needs at least 12 h) and the days that would last at that rate. */
+    val drainPerDay: Double?, val daysLeft: Double?,
+    val history: List<Sample>,
+) {
+    companion object {
+        fun of(name: String?, history: List<Sample>): WatchInfo {
+            val last = history.lastOrNull()
+            // the last charge: the last rise of at least 2 %
+            var start = 0
+            for (i in 1 until history.size) if (history[i].value >= history[i - 1].value + 2) start = i
+            val seg = history.subList(start, history.size)
+            var rate: Double? = null
+            if (seg.size >= 2) {
+                val span = (seg.last().ts - seg.first().ts) / 86400.0
+                val drop = seg.first().value - seg.last().value
+                if (span >= 0.5 && drop > 0) rate = drop / span
+            }
+            return WatchInfo(name, last?.value, last?.ts, rate, rate?.let { r -> last?.value?.let { it / r } }, history)
+        }
+    }
+}
+
+/** Body data from Gadgetbridge's user settings. */
+data class Profile(val heightCm: Double?, val weightKg: Double?, val sleepGoalMin: Double?) {
+    val bmi: Double? get() = if (heightCm != null && weightKg != null && heightCm > 0) weightKg / (heightCm / 100 * heightCm / 100) else null
+}
 
 data class Stats(val activities: Int, val nights: Int, val samples: Long, val lastImport: Long?, val lastSync: Long?)
 
@@ -137,6 +169,7 @@ object Repo {
                 factors = d["factors"].asList()?.mapNotNull { it as? String } ?: emptyList(),
                 label = d["label"] as? String ?: "",
                 provisional = d["provisional"] as? Boolean ?: false,
+                garmin = d["garmin"].asMap()?.mapNotNull { (k, v) -> v.asDouble()?.let { k to it } }?.toMap() ?: emptyMap(),
             )
         }
     }
@@ -148,6 +181,21 @@ object Repo {
         lastImport = db.one("SELECT value FROM meta WHERE key = 'last_import'").lng(),
         lastSync = db.one("SELECT value FROM meta WHERE key = 'last_sync'").lng(),
     )
+
+    fun watch(db: Sql, days: Int = 30): WatchInfo {
+        val from = System.currentTimeMillis() / 1000 - days * 86400L
+        val hist = db.query("SELECT ts, value FROM metric_samples WHERE metric = 'battery' AND ts >= ? ORDER BY ts", listOf(from))
+            .mapNotNull { r -> r[1].num()?.let { Sample(r[0].lng()!!, it) } }
+        val dev = db.query(
+            "SELECT d.name, d.model FROM devices d WHERE d.id = (SELECT device_id FROM metric_samples WHERE metric = 'battery' ORDER BY ts DESC LIMIT 1)",
+        ).firstOrNull()
+        return WatchInfo.of(dev?.get(0).str() ?: dev?.get(1).str(), hist)
+    }
+
+    fun profile(db: Sql): Profile {
+        fun m(k: String) = db.one("SELECT value FROM meta WHERE key = ?", listOf("profile:$k")).num()
+        return Profile(m("height_cm"), m("weight_kg"), m("sleep_goal_min"))
+    }
 
     fun getSetting(db: Sql, key: String): String =
         db.one("SELECT value FROM meta WHERE key = ?", listOf("setting:$key")).str() ?: ""

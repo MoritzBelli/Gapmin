@@ -43,6 +43,45 @@ class FixesTest {
         assertEquals(3919L, perDay[java.time.LocalDate.of(2026, 11, 29)])
     }
 
+    /** Minimal FIT file: monitoring_info (local offset) and monitoring records (ts, activity type, distance in cm). */
+    private fun monitorFit(offsetS: Long, recs: List<Triple<Long, Int, Long>>): ByteArray {
+        val epoch = 631065600L
+        val body = java.io.ByteArrayOutputStream()
+        fun u(v: Long, n: Int) { for (k in 0 until n) body.write(((v shr (8 * k)) and 0xFF).toInt()) }
+        // definition local 0: monitoring_info (103): 253 u32, 0 u32
+        body.write(0x40); body.write(0); body.write(0); u(103, 2); body.write(2)
+        body.write(253); body.write(4); body.write(0x86); body.write(0); body.write(4); body.write(0x86)
+        val t0 = recs.first().first - epoch
+        body.write(0x00); u(t0, 4); u(t0 + offsetS, 4)
+        // definition local 1: monitoring (55): 253 u32, 5 u8, 2 u32
+        body.write(0x41); body.write(0); body.write(0); u(55, 2); body.write(3)
+        body.write(253); body.write(4); body.write(0x86); body.write(5); body.write(1); body.write(0); body.write(2); body.write(4); body.write(0x86)
+        for ((t, type, cm) in recs) { body.write(0x01); u(t - epoch, 4); body.write(type); u(cm, 4) }
+        val data = body.toByteArray()
+        val h = java.io.ByteArrayOutputStream()
+        h.write(14); h.write(0x20); h.write(0); h.write(0)
+        for (k in 0 until 4) h.write((data.size shr (8 * k)) and 0xFF)
+        h.write(".FIT".toByteArray()); h.write(0); h.write(0)
+        return h.toByteArray() + data + byteArrayOf(0, 0)
+    }
+
+    @Test
+    fun distanceFollowsEveryActivityTypeOfTheMonitoringFiles() {
+        val walk = 6; val run = 1
+        val t = ts("2026-11-28", 10)
+        // file 1: walking 1 km, running 5 km; file 2 lacks the running record and repeats an older walking total
+        val f1 = monitorFit(3600, listOf(Triple(t, walk, 100_000L), Triple(t + 600, run, 500_000L)))
+        val f2 = monitorFit(3600, listOf(Triple(t + 3600, walk, 90_000L), Triple(t + 4200, walk, 250_000L)))
+        // next watch day: the walking total starts over
+        val f3 = monitorFit(3600, listOf(Triple(ts("2026-11-29", 9), walk, 30_000L)))
+        val inc = Monitor.distanceIncrements(listOf(f1, f2, f3), 0)
+        assertEquals(100_000L + 500_000L + 150_000L + 30_000L, inc.values.sum())
+        assertEquals(30_000L, inc[ts("2026-11-29", 9)])
+        // with a window: earlier records only set the totals
+        val w = Monitor.distanceIncrements(listOf(f1, f2, f3), t + 3000)
+        assertEquals(150_000L + 30_000L, w.values.sum())
+    }
+
     @Test
     fun storedRunningTotalsAreConvertedOnUpgrade() {
         val db = JdbcSql.open(null)

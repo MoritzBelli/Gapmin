@@ -56,7 +56,15 @@ TIME_TABLES = {
     "GARMIN_HRV_VALUE_SAMPLE": "VALUE INTEGER NOT NULL",
     "GARMIN_RESPIRATORY_RATE_SAMPLE": "RESPIRATORY_RATE REAL NOT NULL",
     "GARMIN_HEART_RATE_RESTING_SAMPLE": "HEART_RATE INTEGER NOT NULL",
-    "GARMIN_SLEEP_STATS_SAMPLE": "SLEEP_SCORE INTEGER NOT NULL",
+    "GARMIN_SLEEP_STATS_SAMPLE": (
+        "SLEEP_SCORE INTEGER NOT NULL, AVERAGE_STRESS_DURING_SLEEP REAL, AWAKE_TIME_SCORE INTEGER, AWAKENINGS_COUNT INTEGER, "
+        "AWAKENINGS_COUNT_SCORE INTEGER, COMBINED_AWAKE_SCORE INTEGER, DEEP_SLEEP_SCORE INTEGER, INTERRUPTIONS_SCORE INTEGER, "
+        "LIGHT_SLEEP_SCORE INTEGER, REM_SLEEP_SCORE INTEGER, SLEEP_DURATION_SCORE INTEGER, SLEEP_QUALITY_SCORE INTEGER, "
+        "SLEEP_RECOVERY_SCORE INTEGER, SLEEP_RESTLESSNESS_SCORE INTEGER"
+    ),
+    "GARMIN_SLEEP_RESTLESS_MOMENTS_SAMPLE": "COUNT INTEGER",
+    "GARMIN_RESTING_METABOLIC_RATE_SAMPLE": "RESTING_METABOLIC_RATE INTEGER",
+    "GENERIC_METRIC_SAMPLE": "METRIC_TYPE INTEGER NOT NULL, METRIC_SCORE REAL, METRIC_EXTRA REAL",
     "GARMIN_INTENSITY_MINUTES_SAMPLE": "MODERATE INTEGER, VIGOROUS INTEGER",
     "GARMIN_EVENT_SAMPLE": "EVENT INTEGER NOT NULL, EVENT_TYPE INTEGER, DATA INTEGER",
     "GARMIN_HRV_SUMMARY_SAMPLE": (
@@ -113,6 +121,7 @@ def sleep_night(rng: random.Random, bed: datetime, wake: datetime, quality: floa
 
 def build(days: int, seed: int, out: Path) -> None:
     rng = random.Random(seed)
+    extra = random.Random(seed + 1)  # values added later (sub-scores, battery, climbing): separate stream
     runs = make_runs(rng, days)
     run_by_day = {}
     for meta, pts in runs:
@@ -128,6 +137,12 @@ def build(days: int, seed: int, out: Path) -> None:
             f"{cols}, PRIMARY KEY (TIMESTAMP, DEVICE_ID)) WITHOUT ROWID"
         )
     db.execute("INSERT INTO USER VALUES (1, 'Mo', 0, 1)")
+    db.execute(
+        "CREATE TABLE USER_ATTRIBUTES (_id INTEGER PRIMARY KEY, HEIGHT_CM INTEGER NOT NULL, WEIGHT_KG INTEGER NOT NULL, "
+        "SLEEP_GOAL_HPD INTEGER, STEPS_GOAL_SPD INTEGER, VALID_FROM_UTC INTEGER, VALID_TO_UTC INTEGER, SLEEP_GOAL_MPD INTEGER, USER_ID INTEGER)"
+    )
+    db.execute("INSERT INTO USER_ATTRIBUTES VALUES (1, 175, 70, NULL, 8000, 0, NULL, 420, 1)")
+    db.execute("CREATE TABLE BATTERY_LEVEL (TIMESTAMP INTEGER NOT NULL, DEVICE_ID INTEGER NOT NULL, LEVEL INTEGER NOT NULL, BATTERY_INDEX INTEGER NOT NULL, PRIMARY KEY (TIMESTAMP, DEVICE_ID, BATTERY_INDEX))")
     db.execute(
         "INSERT INTO DEVICE VALUES (1, 'Forerunner 265', 'Garmin', ?, 0, 'GARMIN_FORERUNNER_265', '3990', NULL, NULL)",
         (MAC,),
@@ -190,7 +205,17 @@ def build(days: int, seed: int, out: Path) -> None:
         )
         sleep_h = (wake - bed).total_seconds() / 3600
         score = int(max(35, min(98, 45 + quality * 40 + (sleep_h - 6.5) * 6 + rng.gauss(0, 4))))
-        db.execute("INSERT INTO GARMIN_SLEEP_STATS_SAMPLE VALUES (?,1,1,?)", (ms(wake), score))
+        # Garmin's sub-scores and counts (own random stream, so the other demo values stay as they were)
+        def sub(base):
+            return int(max(0, min(100, base + extra.gauss(0, 8))))
+        awakenings = max(0, int(extra.gauss(2.5 - quality * 2, 1.2)))
+        db.execute(
+            "INSERT INTO GARMIN_SLEEP_STATS_SAMPLE VALUES (?,1,1,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            (ms(wake), score, round(max(3, extra.gauss(22 - quality * 15, 4)), 1), sub(score + 5), awakenings,
+             sub(100 - awakenings * 13), sub(score), sub(score + 2), sub(score - 5), sub(score), sub(score - 3),
+             sub(40 + sleep_h * 7), sub(score), sub(score + 3), sub(70)),
+        )
+        db.execute("INSERT INTO GARMIN_SLEEP_RESTLESS_MOMENTS_SAMPLE VALUES (?,1,1,?)", (ms(wake), max(5, int(extra.gauss(45, 15)))))
 
         hrv_night = int(max(28, rng.gauss(58, 4) - fitness / 60 + (quality - 0.85) * 20))
         hrv_hist.append(hrv_night)
@@ -279,6 +304,17 @@ def build(days: int, seed: int, out: Path) -> None:
             "INSERT INTO GARMIN_INTENSITY_MINUTES_SAMPLE VALUES (?,1,1,?,?)",
             (ms(day0 + timedelta(hours=23, minutes=59)), moderate, vigorous),
         )
+        # resting metabolic rate with every sync, climbing as running totals of the day (types 24/25), watch battery
+        db.execute("INSERT INTO GARMIN_RESTING_METABOLIC_RATE_SAMPLE VALUES (?,1,1,2082)", (ms(day0 + timedelta(hours=9)),))
+        up = down = 0.0
+        for h in (9, 12, 15, 18, 21):
+            up += max(0.0, extra.gauss(5, 4)); down += max(0.0, extra.gauss(5, 4))
+            t = ms(day0 + timedelta(hours=h))
+            db.execute("INSERT INTO GENERIC_METRIC_SAMPLE VALUES (?,1,1,24,?,NULL)", (t, round(up, 3)))
+            db.execute("INSERT INTO GENERIC_METRIC_SAMPLE VALUES (?,1,1,25,?,NULL)", (t + 1000, round(down, 3)))
+        for h in (8, 13, 19):
+            batt = 100 - ((d * 24 + h) % 288) * 0.29  # recharged every 12 days, about 7 %/day
+            db.execute("INSERT INTO BATTERY_LEVEL VALUES (?,1,?,0)", (int((day0 + timedelta(hours=h)).timestamp()), int(batt)))
 
     db.commit()
     db.execute("VACUUM")

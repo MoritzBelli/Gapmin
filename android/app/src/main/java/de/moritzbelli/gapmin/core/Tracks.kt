@@ -241,6 +241,74 @@ object Fit {
         return out
     }
 
+    /**
+     * Generic message scan: calls [onMessage] for every data message whose global number is in [wanted], with its timestamp
+     * (field 253 or compressed header, unix s; null if none), the last full timestamp seen in the file (for timestamp_16
+     * fields, unix s) and the 1/2/4-byte fields as unsigned values (invalid values left out).
+     */
+    fun scan(b: ByteArray, wanted: Set<Int>, onMessage: (global: Int, ts: Long?, lastTs: Long, fields: Map<Int, Long>) -> Unit) {
+        if (!Tracks.isFit(b)) return
+        val headerSize = b[0].toInt() and 0xFF
+        val end = minOf(b.size.toLong(), headerSize + u32le(b, 4)).toInt()
+        val defs = arrayOfNulls<Def>(16)
+        var lastTs = 0L
+        var i = headerSize
+        try {
+            while (i < end) {
+                val h = b[i++].toInt() and 0xFF
+                var compressed: Long? = null
+                val d: Def
+                if (h and 0x80 != 0) {
+                    val offset = (h and 0x1F).toLong()
+                    var ts = (lastTs and 0x1F.toLong().inv()) + offset
+                    if (offset < (lastTs and 0x1F)) ts += 0x20
+                    lastTs = ts
+                    compressed = ts
+                    d = defs[(h shr 5) and 0x3] ?: return
+                } else if (h and 0x40 != 0) {
+                    val local = h and 0x0F
+                    val hasDev = h and 0x20 != 0
+                    val arch = b[i + 1].toInt() and 0xFF
+                    val global = if (arch == 1) ((b[i + 2].toInt() and 0xFF) shl 8) or (b[i + 3].toInt() and 0xFF)
+                    else (b[i + 2].toInt() and 0xFF) or ((b[i + 3].toInt() and 0xFF) shl 8)
+                    val n = b[i + 4].toInt() and 0xFF
+                    i += 5
+                    val fields = ArrayList<IntArray>(n)
+                    repeat(n) {
+                        fields.add(intArrayOf(b[i].toInt() and 0xFF, b[i + 1].toInt() and 0xFF, b[i + 2].toInt() and 0xFF))
+                        i += 3
+                    }
+                    var devSize = 0
+                    if (hasDev) {
+                        val nd = b[i++].toInt() and 0xFF
+                        repeat(nd) { devSize += b[i + 1].toInt() and 0xFF; i += 3 }
+                    }
+                    defs[local] = Def(arch, global, fields, devSize)
+                    continue
+                } else {
+                    d = defs[h and 0x0F] ?: return
+                }
+                val take = d.global in wanted
+                val out = if (take) HashMap<Int, Long>() else null
+                var ts = compressed?.let { it + FIT_EPOCH }
+                for (f in d.fields) {
+                    val num = f[0]; val size = f[1]
+                    if (size == 1 || size == 2 || size == 4) {
+                        val v = read(b, i, size, d.arch)
+                        val invalid = when (size) { 1 -> v == 0xFFL; 2 -> v == 0xFFFFL; else -> v == 0xFFFFFFFFL }
+                        if (num == 253 && size == 4 && !invalid) { lastTs = v; ts = v + FIT_EPOCH }
+                        else if (out != null && !invalid) out[num] = v
+                    }
+                    i += size
+                }
+                i += d.devSize
+                if (out != null) onMessage(d.global, ts, lastTs + FIT_EPOCH, out)
+            }
+        } catch (_: IndexOutOfBoundsException) {
+            // truncated file: keep what we have
+        }
+    }
+
     private inline fun data(b: ByteArray, start: Int, d: Def, compressedTs: Long?, out: MutableList<TrackPoint>, setTs: (Long) -> Unit): Int {
         var i = start
         var ts: Long? = compressedTs

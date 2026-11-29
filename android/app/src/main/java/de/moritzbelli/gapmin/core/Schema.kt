@@ -8,7 +8,7 @@ package de.moritzbelli.gapmin.core
  * durations in seconds unless the column name says otherwise (`*_min`).
  */
 object Schema {
-    const val VERSION = 6
+    const val VERSION = 7
 
     val SQL = """
 CREATE TABLE IF NOT EXISTS meta (
@@ -76,7 +76,8 @@ CREATE TABLE IF NOT EXISTS minute_samples (
 
 -- Single-value time series: stress, body_battery, spo2, respiration, hrv,
 -- resting_hr, sleep_stage, garmin_sleep_score, intensity_moderate, intensity_vigorous,
--- sleep_event (0 = sleep start, 1 = sleep end, from the watch)
+-- sleep_event (0 = sleep start, 1 = sleep end, from the watch), rmr (kcal/day), battery (%), ascent/descent (m per sample),
+-- gsleep_* (Garmin sleep sub-scores, awakenings, average stress, restless moments)
 CREATE TABLE IF NOT EXISTS metric_samples (
   metric    TEXT    NOT NULL,
   device_id TEXT    NOT NULL,
@@ -165,6 +166,7 @@ CREATE TABLE IF NOT EXISTS run_metrics (
         val old = db.one("SELECT value FROM meta WHERE key = 'schema_version'").lng()
         if (old != null && old < 3) upgradeTo3(db)
         if (old != null && old < 6) upgradeTo4(db) // versions 5 and 6 changed the counting again: read again as well
+        if (old != null && old < 7) upgradeTo7(db)
         db.exec("INSERT OR REPLACE INTO meta (key, value) VALUES ('schema_version', ?)", listOf(VERSION.toString()))
     }
 
@@ -188,5 +190,13 @@ CREATE TABLE IF NOT EXISTS run_metrics (
      */
     private fun upgradeTo4(db: Sql) {
         db.exec("DELETE FROM meta WHERE key = 'wm:GARMIN_ACTIVITY_SAMPLE'")
+    }
+
+    /**
+     * Version 7 takes the distance from the watch's monitoring files and reads Garmin's sleep sub-scores: activity samples,
+     * sleep stats and sleep stages are read again on the next import (the nights are then computed with the Garmin details).
+     */
+    private fun upgradeTo7(db: Sql) {
+        db.exec("DELETE FROM meta WHERE key IN ('wm:GARMIN_ACTIVITY_SAMPLE', 'wm:GARMIN_SLEEP_STATS_SAMPLE', 'wm:GARMIN_SLEEP_STAGE_SAMPLE')")
     }
 }

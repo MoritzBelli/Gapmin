@@ -25,6 +25,17 @@ class GadgetbridgeImport(
     private companion object {
         const val SLEEP_EVENT = 74L // FIT event "sleep"
         const val MARGIN_S = 2 * 86400L // re-read the last two days so late-synced samples are not missed
+        val MONITOR_FILE = Regex("(?:^|/)files/([^/]+)/MONITOR/.*\\.fit$", RegexOption.IGNORE_CASE)
+        const val ASCENT = 24L // Gadgetbridge GENERIC_METRIC_SAMPLE type: ascent of the watch day (m, running total)
+        const val DESCENT = 25L
+        val SLEEP_STATS = listOf(
+            "averagestressduringsleep" to "gsleep_stress", "awakeningscount" to "gsleep_awakenings",
+            "sleepdurationscore" to "gsleep_duration", "sleepqualityscore" to "gsleep_quality", "sleeprecoveryscore" to "gsleep_recovery",
+            "deepsleepscore" to "gsleep_deep", "lightsleepscore" to "gsleep_light", "remsleepscore" to "gsleep_rem",
+            "awaketimescore" to "gsleep_awake_time", "awakeningscountscore" to "gsleep_awakenings_score",
+            "combinedawakescore" to "gsleep_awake", "interruptionsscore" to "gsleep_interruptions",
+            "sleeprestlessnessscore" to "gsleep_restlessness",
+        )
         val DB_NAME = Regex("(^|/)(gadgetbridge(\\.db)?|[^/]+\\.(db|sqlite))$", RegexOption.IGNORE_CASE)
         fun norm(s: String) = s.replace("_", "").lowercase()
         fun isSqlite(b: ByteArray) = b.size >= 15 && String(b, 0, 15, Charsets.ISO_8859_1) == "SQLite format 3"
@@ -39,6 +50,7 @@ class GadgetbridgeImport(
         var zip: ZipFile? = null
         var dbFile: File? = null
         var lookup: (String?) -> ByteArray? = { null }
+        var monitor: List<Monitor.File> = emptyList()
         try {
             if (h.size >= 2 && h[0] == 0x50.toByte() && h[1] == 0x4b.toByte()) {
                 val z = ZipFile(export)
@@ -60,6 +72,11 @@ class GadgetbridgeImport(
                     byRel[e.name.replace(Regex("^.*?files/"), "")] = e
                     byBase[e.name.substringAfterLast('/')] = e
                 }
+                // the watch's own monitoring files (all-day distance per activity type, see Monitor)
+                monitor = files.mapNotNull { e ->
+                    val m = MONITOR_FILE.find(e.name) ?: return@mapNotNull null
+                    Monitor.File(e.name.substringAfterLast('/'), m.groupValues[1], e.time) { z.getInputStream(e).use { it.readBytes() } }
+                }
                 lookup = { phonePath ->
                     if (phonePath.isNullOrEmpty()) null
                     else {
@@ -74,7 +91,7 @@ class GadgetbridgeImport(
             val f = dbFile ?: throw IllegalArgumentException("Keine Gadgetbridge-Datenbank im Export gefunden")
             val gb = openSqlite(f)
             try {
-                return importFrom(gb, lookup, onProgress, t0)
+                return importFrom(gb, lookup, monitor, onProgress, t0)
             } finally {
                 gb.close()
             }
@@ -84,7 +101,7 @@ class GadgetbridgeImport(
         }
     }
 
-    private fun importFrom(gb: Sql, lookup: (String?) -> ByteArray?, onProgress: (ImportProgress) -> Unit, t0: Long): ImportResult {
+    private fun importFrom(gb: Sql, lookup: (String?) -> ByteArray?, monitor: List<Monitor.File>, onProgress: (ImportProgress) -> Unit, t0: Long): ImportResult {
         val tables = gb.query("SELECT name FROM sqlite_master WHERE type='table'").map { it[0].str()!! }.toSet()
         fun columns(table: String): Map<String, String> =
             gb.query("PRAGMA table_info($table)").associate { norm(it[1].str()!!) to it[1].str()!! }
@@ -185,6 +202,7 @@ class GadgetbridgeImport(
 
         // ---- time series ---------------------------------------------------
         var samples = 0
+        var activityFromS: Long? = null
         var earliestSleepTs = Long.MAX_VALUE
         val stmts = ArrayList<Stmt>()
         val metricStmt = db.prepare("INSERT OR REPLACE INTO metric_samples (metric, device_id, ts, value) VALUES (?,?,?,?)").also { stmts.add(it) }
@@ -228,7 +246,6 @@ class GadgetbridgeImport(
         series.add(Series("GARMIN_RESPIRATORY_RATE_SAMPLE", listOf("respiratoryrate"), write = metric("respiration") { it > 0 && it < 80 }))
         series.add(Series("GARMIN_HRV_VALUE_SAMPLE", listOf("value"), write = metric("hrv") { it > 0 && it < 400 }))
         series.add(Series("GARMIN_HEART_RATE_RESTING_SAMPLE", listOf("heartrate"), write = metric("resting_hr") { it > 20 && it < 150 }))
-        series.add(Series("GARMIN_SLEEP_STATS_SAMPLE", listOf("sleepscore"), write = metric("garmin_sleep_score") { it > 0 && it <= 100 }))
         val stage = metric("sleep_stage")
         series.add(
             Series("GARMIN_SLEEP_STAGE_SAMPLE", listOf("stage")) { d, ts, v ->
@@ -249,6 +266,35 @@ class GadgetbridgeImport(
             },
         )
         series.add(Series("GARMIN_INTENSITY_MINUTES_SAMPLE", listOf("moderate", "vigorous")) { d, ts, v -> moderate(d, ts, listOf(v[0])); vigorous(d, ts, listOf(v[1])) })
+        series.add(Series("GARMIN_RESTING_METABOLIC_RATE_SAMPLE", listOf("restingmetabolicrate"), write = metric("rmr") { it > 500 && it < 5000 }))
+        // watch battery (index 0 = the watch itself)
+        val battery = metric("battery") { it in 0.0..100.0 }
+        series.add(Series("BATTERY_LEVEL", listOf("level", "batteryindex")) { d, ts, v -> if ((v[1].lng() ?: 0L) == 0L) battery(d, ts, v) })
+        // Garmin's own sleep assessment: sub-scores, awakenings, average stress, restless moments
+        series.add(
+            Series("GARMIN_SLEEP_STATS_SAMPLE", listOf("sleepscore") + SLEEP_STATS.map { it.first }) { d, ts, v ->
+                v[0].num()?.takeIf { it > 0 && it <= 100 }?.let { metricStmt.run(listOf("garmin_sleep_score", d, ts, it)) }
+                for ((i, k) in SLEEP_STATS.withIndex()) {
+                    val x = v[i + 1].num() ?: continue
+                    if (x >= 0) metricStmt.run(listOf(k.second, d, ts, x))
+                }
+            },
+        )
+        series.add(Series("GARMIN_SLEEP_RESTLESS_MOMENTS_SAMPLE", listOf("count"), write = metric("gsleep_restless") { it >= 0 }))
+        // ascent/descent: running totals of the watch day (m); stored as increments in mm precision
+        val climb = HashMap<String, Array<Climb>>()
+        fun climb(d: String, type: Long?) = when (type) { ASCENT -> 0; DESCENT -> 1; else -> null }?.let { climb.getOrPut(d) { arrayOf(Climb(), Climb()) }[it] }
+        series.add(
+            Series(
+                "GENERIC_METRIC_SAMPLE", listOf("metrictype", "metricscore"),
+                warmupS = Cumulative.WARMUP_S,
+                prime = { d, _, v -> climb(d, v[0].lng())?.delta(v[1].num()) },
+            ) { d, ts, v ->
+                val c = climb(d, v[0].lng()) ?: return@Series
+                val inc = c.delta(v[1].num()) ?: return@Series
+                metricStmt.run(listOf(if (v[0].lng() == ASCENT) "ascent" else "descent", d, ts, inc))
+            },
+        )
         val hrvSum = db.prepare("INSERT OR REPLACE INTO hrv_summary VALUES (?,?,?,?,?,?,?,?,?)").also { stmts.add(it) }
         series.add(
             Series(
@@ -270,6 +316,7 @@ class GadgetbridgeImport(
                 val unitMs = (gb.one("SELECT MAX($tsCol) FROM ${s.table}").lng() ?: 0L) > 100_000_000_000L
                 val fromS = maxOf(0L, wm - MARGIN_S)
                 val readS = if (fromS > 0) maxOf(0L, fromS - s.warmupS) else 0L
+                if (s.table == "GARMIN_ACTIVITY_SAMPLE") activityFromS = fromS
                 val from = readS * (if (unitMs) 1000 else 1)
                 var maxTs = wm
                 db.transaction {
@@ -289,6 +336,24 @@ class GadgetbridgeImport(
             }
         } finally {
             stmts.forEach { it.close() }
+        }
+
+        // ---- distance from the watch's monitoring files (exact per activity type, see Monitor) ----
+        activityFromS?.let { from ->
+            onProgress(ImportProgress("Distanz", 0.85f))
+            applyMonitorDistance(monitor, from)
+        }
+
+        // ---- profile from Gadgetbridge (height, weight, sleep goal) ----
+        if ("USER_ATTRIBUTES" in tables) {
+            val c = columns("USER_ATTRIBUTES")
+            val order = c["validfromutc"] ?: c["id"] ?: "_id"
+            val r = gb.query("SELECT ${c["heightcm"] ?: "NULL"}, ${c["weightkg"] ?: "NULL"}, ${c["sleepgoalmpd"] ?: "NULL"} FROM USER_ATTRIBUTES ORDER BY $order DESC LIMIT 1").firstOrNull()
+            if (r != null) {
+                r[0].num()?.takeIf { it in 100.0..250.0 }?.let { metaSet("profile:height_cm", it) }
+                r[1].num()?.takeIf { it in 30.0..300.0 }?.let { metaSet("profile:weight_kg", it) }
+                r[2].num()?.takeIf { it in 180.0..720.0 }?.let { metaSet("profile:sleep_goal_min", it) }
+            }
         }
 
         // ---- daily records (Garmin Connect data export, see scripts/garmin_export_to_gb.py) ----
@@ -315,6 +380,44 @@ class GadgetbridgeImport(
         metaSet("last_import", System.currentTimeMillis() / 1000)
         onProgress(ImportProgress("Fertig", 1f))
         return ImportResult(activities, tracks, samples, nights, System.currentTimeMillis() - t0)
+    }
+
+    /**
+     * Replaces the distance of the minute samples from `fromS` on with the increments from the monitoring files, where these
+     * cover the time. Files from a day before the window are read too, so the running totals are known.
+     */
+    private fun applyMonitorDistance(files: List<Monitor.File>, fromS: Long) {
+        for ((device, fs) in files.groupBy { it.device }) {
+            val use = fs.filter { fromS == 0L || it.time / 1000 >= fromS - Cumulative.WARMUP_S }.sortedWith(compareBy({ it.time / 60_000 }, { it.name }))
+            if (use.isEmpty()) continue
+            val inc = Monitor.distanceIncrements(use.map { it.bytes() }, fromS)
+            if (inc.isEmpty()) continue
+            val a = maxOf(fromS, inc.keys.first())
+            val b = inc.keys.last()
+            db.transaction {
+                db.exec("UPDATE minute_samples SET distance_cm = NULL WHERE device_id = ? AND ts >= ? AND ts <= ?", listOf(device, a, b))
+                val st = db.prepare(
+                    "INSERT INTO minute_samples (device_id, ts, distance_cm) VALUES (?,?,?) ON CONFLICT(device_id, ts) DO UPDATE SET distance_cm = excluded.distance_cm",
+                )
+                try {
+                    for ((ts, cm) in inc) st.run(listOf(device, ts, cm))
+                } finally {
+                    st.close()
+                }
+            }
+        }
+    }
+
+    /** Running total of the watch day (ascent/descent in m) to increments; a lower value is the restart at the watch's midnight. */
+    private class Climb {
+        private var prev = -1L
+        fun delta(v: Double?): Double? {
+            if (v == null || v < 0) return null
+            val mm = Math.round(v * 1000)
+            val d = if (prev < 0 || mm < prev) mm else mm - prev
+            prev = mm
+            return d / 1000.0
+        }
     }
 
     private fun toSeconds(t: Long) = if (t > 100_000_000_000L) t / 1000 else t

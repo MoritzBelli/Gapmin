@@ -160,10 +160,10 @@ fun TodayScreen(
             item(key = "charts-$date") { Column { DayCharts(d, bins, cursor, { cursor = it }, nowMin, reveal, 2) } }
         }
         if (night != null) {
-            item(key = "sleep") { SleepToday(night, sameDay = night.night == date, onClick = onOpenSleep, modifier = Modifier.reveal(reveal, "sleep", 6)) }
+            item(key = "sleep") { SleepToday(night, sameDay = night.night == date, onClick = onOpenSleep, modifier = Modifier.reveal(reveal, "sleep", 7)) }
         }
         itemsIndexed(dayRuns, key = { _, r -> "run-${r.id}" }) { i, run ->
-            TodayRun(run, onClick = { onOpenRun(run) }, modifier = Modifier.reveal(reveal, "run-${run.id}", 7 + i))
+            TodayRun(run, onClick = { onOpenRun(run) }, modifier = Modifier.reveal(reveal, "run-${run.id}", 8 + i))
         }
     }
 }

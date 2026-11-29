@@ -57,6 +57,7 @@ object Fmt {
 
     fun dayLong(night: String): String = dayLong.format(LocalDate.parse(night))
     fun dayShort(night: String): String = dayShort.format(LocalDate.parse(night)).replace("..", ".")
+    fun dayShortTs(ts: Long): String = dayShort.format(Instant.ofEpochSecond(ts).atZone(zone).toLocalDate()).replace("..", ".")
     fun dayOfMonth(night: String): Int = LocalDate.parse(night).dayOfMonth
     fun weekdayLetter(night: String): String = LocalDate.parse(night).dayOfWeek.getDisplayName(TextStyle.NARROW, DE)
 
