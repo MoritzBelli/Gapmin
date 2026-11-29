@@ -1,6 +1,8 @@
 package de.moritzbelli.gapmin.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -139,7 +141,10 @@ fun TodayScreen(
                 LocalDate.now().minusDays(1) -> "Gestern"
                 else -> Fmt.dayShort(date)
             }
-            ScreenHeader(title, "${Fmt.dayLong(date)} · KW ${ld.get(IsoFields.WEEK_OF_WEEK_BASED_YEAR)}")
+            // the meta line adds to the title instead of repeating it
+            val kw = "KW ${ld.get(IsoFields.WEEK_OF_WEEK_BASED_YEAR)}"
+            val wd = ld.dayOfWeek.getDisplayName(java.time.format.TextStyle.FULL, java.util.Locale.GERMAN)
+            ScreenHeader(title, if (title == "Heute" || title == "Gestern") "${Fmt.dayLong(date)} · $kw" else "$wd · $kw")
         }
         if (days.isNotEmpty()) {
             item(key = "strip") {
@@ -160,12 +165,12 @@ fun TodayScreen(
             }
         }
         if (d != null) {
-            item(key = "dial-$date") { DialCard(d, bins, today, cursor, { cursor = it }, nowMin, Modifier.reveal(reveal, "dial", 0)) }
-            item(key = "form") { DayForm(d, days, night, insights, onOpenTrends, onOpenTraining, onOpenSleep, Modifier.reveal(reveal, "form", 1)) }
-            item(key = "charts-head") {
-                Text("EINZELWERTE · 24 H", style = T.label, color = G.text2, modifier = Modifier.padding(start = G.s1, top = G.s2))
+            // v3: answer first (verdict + four figures), then one chart with one time axis, then the numbers
+            item(key = "form") { DayForm(d, days, night, insights, onOpenTrends, onOpenTraining, onOpenSleep, Modifier.reveal(reveal, "form", 0)) }
+            item(key = "lanes-$date") {
+                LanesCard(d, bins, night?.takeIf { it.night == date }, today, cursor, { cursor = it }, nowMin, Modifier.reveal(reveal, "lanes", 1))
             }
-            item(key = "charts-$date") { Column { DayCharts(d, bins, cursor, { cursor = it }, nowMin, reveal, 2) } }
+            item(key = "values-$date") { DayValuesCard(d, Modifier.reveal(reveal, "values", 2)) }
         }
         if (night != null) {
             item(key = "sleep") { SleepToday(night, sameDay = night.night == date, onClick = onOpenSleep, modifier = Modifier.reveal(reveal, "sleep", 7)) }
@@ -176,23 +181,55 @@ fun TodayScreen(
     }
 }
 
+private enum class DayView { LANES, DIAL }
+
+/**
+ * v3 "Tagesspuren": all channels of the day on one 24-hour axis, one cursor. The 24-hour dial stays as the second view
+ * of the same data (switch in the head).
+ */
 @Composable
-private fun DialCard(
+private fun LanesCard(
     d: HealthDay,
     b: DayBins,
+    night: SleepNight?,
     today: Boolean,
     cursor: Float?,
     onCursor: (Float?) -> Unit,
     nowMin: Float?,
     modifier: Modifier,
 ) {
-    GCard(modifier, padding = G.s3) {
-        Column(Modifier.padding(horizontal = G.s1, vertical = G.s1)) { CardHead("Tagesverlauf", "24 h", info = DIAL_INFO) }
-        DayDial(d.date, b, today, cursor, onCursor)
+    var view by rememberSaveable { mutableStateOf(DayView.LANES) }
+    var info by remember { mutableStateOf(false) }
+    GCard(modifier, padding = G.s4) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text("TAGESSPUREN", style = T.label, color = G.text2, modifier = Modifier.weight(1f))
+            Segmented(listOf(DayView.LANES to "Spuren", DayView.DIAL to "Kreis"), view, { view = it }, Modifier.width(148.dp))
+            InfoButton(info, { info = !info })
+        }
+        InfoPanel(info, if (view == DayView.DIAL) DIAL_INFO else LANES_INFO)
         Spacer(Modifier.height(G.s3))
-        DialReadout(b, cursor ?: nowMin, live = cursor == null && nowMin != null)
+        if (view == DayView.LANES) {
+            val live = cursor == null && nowMin != null
+            Text(
+                lanesReadout(d, b, cursor ?: nowMin, live), style = T.stat, color = if (cursor != null) G.text1 else G.text2,
+                maxLines = 1, overflow = TextOverflow.Ellipsis,
+            )
+            Spacer(Modifier.height(G.s3))
+            DayLanes(b, night, d.restingHr, cursor, onCursor, nowMin)
+        } else {
+            DayDial(d.date, b, today, cursor, onCursor)
+            Spacer(Modifier.height(G.s3))
+            DialReadout(b, cursor ?: nowMin, live = cursor == null && nowMin != null)
+        }
     }
 }
+
+private const val LANES_INFO =
+    "Alle Kanäle des Tages auf einer 24-Stunden-Achse: Schlaf der Nacht (Tief, Leicht, REM), Puls (Linie = 10-Minuten-Mittel, " +
+        "heller Streifen = Minimum bis Maximum), Stress (0–100, gepunktet 25/50/75 = Garmin-Kategorien), Body Battery (0–100, " +
+        "Lücken bleiben Lücken) und Schritte pro Stunde. Jede Spur hat ihre eigene Skala, rechts oben steht ihr Bereich.\n\n" +
+        "Antippen oder Ziehen liest eine Uhrzeit ab, die Werte stehen in der Zeile darüber; erneutes Antippen setzt zurück. " +
+        "Der gelbe Strich ist jetzt. „Kreis“ zeigt dieselben Daten als 24-Stunden-Ring."
 
 private fun nearestBb(b: DayBins, t: Long, maxGap: Long): Double? =
     b.bb.filter { abs(it.ts - t) <= maxGap }.minByOrNull { abs(it.ts - t) }?.value
@@ -215,7 +252,7 @@ private fun DialReadout(b: DayBins, min: Float?, live: Boolean) {
         ShareLegend(
             listOf(
                 Triple("Puls", m?.let { b.at(b.hr, it) }?.let { "${Fmt.num(it)} bpm" } ?: "–", G.heart),
-                Triple("Stress", m?.let { b.at(b.stress, it) }?.let { Fmt.num(it) } ?: "–", G.stressMed),
+                Triple("Stress", m?.let { b.at(b.stress, it) }?.let { Fmt.num(it) } ?: "–", G.stress),
                 Triple("Batterie", t?.let { nearestBb(b, it, 30 * 60) }?.let { Fmt.num(it) } ?: "–", G.battery),
                 Triple("Schritte", m?.let { if (b.hasSteps) Fmt.num(b.stepsUntil(it)) else null } ?: "–", G.activity),
             ),
@@ -225,7 +262,7 @@ private fun DialReadout(b: DayBins, min: Float?, live: Boolean) {
 
 private enum class Level { OK, WARN, BAD }
 
-private class FormPart(val label: String, val value: String, val level: Level?, val issue: String?, val onClick: () -> Unit)
+private class FormPart(val label: String, val value: String, val level: Level?, val issue: String?, val onClick: () -> Unit, val short: String? = null)
 
 /** Median resting HR of the 28 days before the shown day, if at least 7 are known. */
 private fun rhrBaseline(days: List<HealthDay>, epochDay: Long): Double? {
@@ -261,36 +298,40 @@ private fun DayForm(
                 when (hrv?.status) { -1 -> Level.BAD; 1 -> Level.WARN; 0 -> Level.OK; else -> null },
                 when (hrv?.status) { -1 -> "HRV unter Normal"; 1 -> "HRV über Normal"; else -> null },
                 onTrends,
+                when (hrv?.status) { -1 -> "Niedrig"; 1 -> "Hoch"; 0 -> "Normal"; else -> null },
             ),
             FormPart(
                 "Schlaf", night?.score?.toString() ?: "–",
                 night?.score?.let { if (it >= 80) Level.OK else if (it >= 60) Level.WARN else Level.BAD },
                 night?.score?.let { if (it < 60) "schwacher Schlaf" else if (it < 80) "mäßiger Schlaf" else null },
                 onSleep,
+                night?.score?.let { if (it < 60) "Schwach" else if (it < 80) "Mäßig" else "Gut" },
             ),
             FormPart(
                 "Last", acwr?.let { Fmt.num(it, 2) } ?: "–",
                 acwr?.let { if (it > 1.5) Level.BAD else if (it > 1.3) Level.WARN else Level.OK },
                 acwr?.let { if (it > 1.5) "sprunghafte Belastung" else if (it > 1.3) "erhöhte Belastung" else null },
                 onLoad,
+                acwr?.let { if (it > 1.5) "Sprunghaft" else if (it > 1.3) "Erhöht" else "Günstig" },
             ),
             FormPart(
-                "Ruhe-HF", rhr?.let { "${Fmt.num(it)} bpm" } ?: "–",
+                "Ruhepuls", rhr?.let { "${Fmt.num(it)} bpm" } ?: "–",
                 diff?.let { if (it >= 5) Level.WARN else Level.OK },
                 diff?.takeIf { it >= 5 }?.let { "Ruhepuls +${Fmt.num(it)}" },
                 onTrends,
+                diff?.let { if (it >= 5) "+${Fmt.num(it)} bpm" else "Normal" },
             ),
         )
     }
     val known = parts.count { it.level != null }
     val bad = parts.count { it.level == Level.BAD }
     val warn = parts.count { it.level == Level.WARN }
-    val (verdict, tone) = when {
-        known < 2 -> "Noch zu wenig Daten" to G.text3
-        bad >= 2 -> "Erholung priorisieren" to G.bad
-        bad == 1 || warn >= 2 -> "Etwas angeschlagen" to G.caution
-        warn == 1 -> "Solide" to G.good
-        else -> "Gut erholt" to G.good
+    val (verdict, status) = when {
+        known < 2 -> "Noch zu wenig Daten" to null
+        bad >= 2 -> "Erholung priorisieren" to Status.BAD
+        bad == 1 || warn >= 2 -> "Etwas angeschlagen" to Status.CAUTION
+        warn == 1 -> "Solide" to Status.GOOD
+        else -> "Gut erholt" to Status.GOOD
     }
     val issues = parts.mapNotNull { it.issue }
     val line = when {
@@ -302,54 +343,54 @@ private fun DayForm(
     GCard(modifier, padding = G.s4) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Text("TAGESFORM", style = T.label, color = G.text2, modifier = Modifier.weight(1f))
+            status?.let { StatusPill(statusText(it), it) }
             InfoButton(info, { info = !info })
         }
         InfoPanel(info, FORM_INFO, Modifier.padding(bottom = G.s2))
         Spacer(Modifier.height(G.s1))
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Dot(tone, 8.dp)
-            Spacer(Modifier.width(G.s2))
-            Text(verdict, style = T.lg.copy(fontSize = 21.sp), color = tone)
-        }
+        // the verdict stays white; the assessment is the pill next to it (DESIGN.md v3, colour role 3)
+        Text(verdict, style = T.lg.copy(fontSize = 24.sp))
         Spacer(Modifier.height(4.dp))
         Text(line, style = T.sm, color = G.text2)
         Spacer(Modifier.height(G.s3))
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(G.s1)) {
-            for (p in parts) FormChip(p, Modifier.weight(1f))
+        Column(verticalArrangement = Arrangement.spacedBy(G.s2)) {
+            for (row in parts.chunked(2)) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(G.s2)) {
+                    for (p in row) FormTile(p, Modifier.weight(1f))
+                }
+            }
         }
     }
 }
 
 @Composable
-private fun FormChip(p: FormPart, modifier: Modifier) {
-    val c = when (p.level) { Level.OK -> G.good; Level.WARN -> G.caution; Level.BAD -> G.bad; null -> G.text3 }
+private fun FormTile(p: FormPart, modifier: Modifier) {
+    val st = when (p.level) { Level.OK -> Status.GOOD; Level.WARN -> Status.CAUTION; Level.BAD -> Status.BAD; null -> null }
     Column(
         modifier
-            .clip(RoundedCornerShape(14.dp))
+            .clip(RoundedCornerShape(18.dp))
             .background(G.surface2)
             .pressable(p.onClick, haptic = true)
-            .padding(horizontal = 10.dp, vertical = 8.dp),
+            .heightIn(min = 92.dp)
+            .padding(horizontal = 14.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Dot(c, 5.dp)
-            Spacer(Modifier.width(5.dp))
-            Text(p.label.uppercase(), style = T.label, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        }
-        Spacer(Modifier.height(2.dp))
-        Text(p.value, style = T.sm, color = G.text1, maxLines = 1)
+        Text(p.label, style = T.name)
+        Text(p.value, style = T.xl.copy(fontSize = 28.sp, lineHeight = 30.sp), maxLines = 1)
+        if (st != null && p.short != null) StatusPill(p.short, st)
     }
 }
 
 @Composable
 private fun SleepToday(n: SleepNight, sameDay: Boolean, onClick: () -> Unit, modifier: Modifier) {
-    val color = G.scoreColor(n.score.toDouble())
+    val color = G.sleepColor
     GCard(modifier.pressable(onClick)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             ScoreRing(n.score, color, Modifier.size(84.dp), fontSize = 28.sp)
             Spacer(Modifier.width(G.s4))
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                 Label(if (sameDay) "Schlaf" else "Letzte Nacht · ${Fmt.dayShort(n.night)}")
-                Text(n.label, style = T.lg.copy(fontSize = 21.sp), color = color)
+                Text(n.label, style = T.lg.copy(fontSize = 21.sp))
                 Text("${Fmt.time(n.onsetTs)} – ${Fmt.time(n.wakeTs)} · ${Fmt.hm(n.tstMin)} h", style = T.stat, color = G.text2)
             }
             Icon(GIcons.Next, null, tint = G.text3, modifier = Modifier.size(16.dp))
@@ -399,4 +440,11 @@ private fun TodayRun(run: RunSummary, onClick: () -> Unit, modifier: Modifier) {
             RouteShape(run.preview, color, Modifier.size(88.dp), strokeWidth = 1.5.dp, paddingFraction = 0.1f)
         }
     }
+}
+
+private fun statusText(s: Status) = when (s) {
+    Status.GOOD -> "Erholt"
+    Status.CAUTION -> "Beobachten"
+    Status.SERIOUS -> "Erhöht"
+    Status.BAD -> "Belastet"
 }

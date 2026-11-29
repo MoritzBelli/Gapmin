@@ -36,8 +36,8 @@ import kotlin.math.cos
 /** How the track charts of a run are shown: over distance, or coloured onto the route. */
 enum class TrackView(val label: String) { TIMELINE("Verlauf"), ROUTE("Strecke") }
 
-/** Low → high effort (pace and heart rate): blue, green, orange, red, as in the zones. */
-internal val INTENSITY = listOf(G.zone2, G.zone3, G.zone4, G.zone5)
+/** Low → high effort as one ramp of the heart colour (v3: no rainbow scales). */
+internal val INTENSITY = listOf(G.zone1, G.zone3, G.zone5)
 
 /** Low → high altitude: dark slate to near white. */
 internal val ELEVATION = listOf(Color(0xFF3B4658), Color(0xFF8A97AA), Color(0xFFF2F4F7))

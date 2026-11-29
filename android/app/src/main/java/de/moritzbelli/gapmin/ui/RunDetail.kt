@@ -52,6 +52,7 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import de.moritzbelli.gapmin.core.Fmt
 import de.moritzbelli.gapmin.core.HrAnchors
 import de.moritzbelli.gapmin.core.RunCategory
@@ -145,23 +146,24 @@ private fun RunDetailPage(
         Spacer(Modifier.height(G.s1))
         Text("${Fmt.date(run.startTs)} · ${Fmt.time(run.startTs)}", style = T.sm)
         Spacer(Modifier.height(G.s4))
-        ValueUnit(Fmt.km(run.distanceM), "km", T.display.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.Light, fontSize = T.display.fontSize * 1.3f))
-        Spacer(Modifier.height(G.s5))
-
-        val stats = listOf(
-            Triple("Zeit", Fmt.duration(run.durationS), ""),
-            Triple("Ø Pace", Fmt.pace(run.paceSPerKm), "/km"),
-            Triple("Ø Herzfrequenz", run.avgHr?.toString() ?: "–", "bpm"),
-            Triple("Max. Herzfrequenz", run.maxHr?.toString() ?: "–", "bpm"),
-            Triple("Anstieg", run.ascentM?.toString() ?: "–", "m"),
-            Triple("Aerober Effekt", run.teAerobic?.let { Fmt.num(it, 1) } ?: "–", ""),
-            Triple("Kalorien", run.calories?.toString() ?: "–", "kcal"),
-            Triple("Kadenz", run.cadence?.let { (if (it < 120) it * 2 else it).toString() } ?: "–", "spm"),
-        )
-        StatGrid(stats)
-        Spacer(Modifier.height(G.s5))
-        RunAnalysisCard(run, hr)
+        // v3: three main figures, the rest as one instrument line
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Bottom) {
+            ValueUnit(Fmt.km(run.distanceM), "km", T.display.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.Light, fontSize = 44.sp, lineHeight = 46.sp), Modifier.weight(1.3f))
+            StatCell("Zeit", Fmt.duration(run.durationS), "", Modifier.weight(1f), T.xl)
+            StatCell("Pace", Fmt.pace(run.paceSPerKm), "/km", Modifier.weight(1f), T.xl)
+        }
         Spacer(Modifier.height(G.s3))
+        Text(
+            listOfNotNull(
+                run.avgHr?.let { a -> "HF $a" + (run.maxHr?.let { "/$it" } ?: "") },
+                run.ascentM?.let { "↑ $it m" },
+                run.cadence?.let { "${if (it < 120) it * 2 else it} spm" },
+                run.calories?.let { "$it kcal" },
+                run.teAerobic?.let { "AE ${Fmt.num(it, 1)}" },
+            ).joinToString(" · "),
+            style = T.stat, color = G.text2,
+        )
+        Spacer(Modifier.height(G.s5))
 
         val t = track
         AnimatedVisibility(t != null && t.size > 10, enter = fadeIn(tween(G.T_SLOW))) {
@@ -179,11 +181,11 @@ private fun RunDetailPage(
                     Column(verticalArrangement = Arrangement.spacedBy(G.s3)) {
                         if (m == TrackView.TIMELINE) {
                             if (series.pace.isNotEmpty()) LineChartCard("Pace", "min/km", series.dist, series.pace, color, invert = true) { Fmt.pace(it) }
-                            if (series.hr.isNotEmpty()) LineChartCard("Herzfrequenz", "bpm", series.dist, series.hr, G.zone5) { it.roundToInt().toString() }
+                            if (series.hr.isNotEmpty()) LineChartCard("Herzfrequenz", "bpm", series.dist, series.hr, G.heart) { it.roundToInt().toString() }
                             if (series.ele.isNotEmpty()) LineChartCard("Höhe", "m", series.dist, series.ele, G.text1.copy(alpha = 0.85f), fill = true) { it.roundToInt().toString() }
                         } else {
-                            if (series.pace.isNotEmpty()) RouteHeatCard("Pace", "min/km", series, series.pace, INTENSITY, aspect, invert = true) { Fmt.pace(it) }
-                            if (series.hr.isNotEmpty()) RouteHeatCard("Herzfrequenz", "bpm", series, series.hr, INTENSITY, aspect) { it.roundToInt().toString() }
+                            if (series.pace.isNotEmpty()) RouteHeatCard("Pace", "min/km", series, series.pace, listOf(G.mix(color, 0.2f), color), aspect, invert = true) { Fmt.pace(it) }
+                            if (series.hr.isNotEmpty()) RouteHeatCard("Herzfrequenz", "bpm", series, series.hr, listOf(G.mix(G.heart, 0.2f), G.heart), aspect) { it.roundToInt().toString() }
                             if (series.ele.isNotEmpty()) RouteHeatCard("Höhe", "m", series, series.ele, ELEVATION, aspect) { it.roundToInt().toString() }
                         }
                     }
@@ -191,6 +193,8 @@ private fun RunDetailPage(
                 Text("Lange drücken und ziehen zeigt Werte an. Seitlich wischen für neuere und ältere Läufe.", style = T.stat, color = G.text3)
             }
         }
+        Spacer(Modifier.height(G.s3))
+        RunAnalysisCard(run, hr)
         Spacer(Modifier.height(G.s7))
     }
 }

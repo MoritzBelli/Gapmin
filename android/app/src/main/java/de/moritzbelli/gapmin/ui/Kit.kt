@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -68,7 +69,7 @@ fun ScreenHeader(title: String, meta: String? = null, modifier: Modifier = Modif
         }
         if (meta != null) {
             Spacer(Modifier.height(2.dp))
-            Text(meta.uppercase(), style = T.label, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(meta, style = T.stat, color = G.text3, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
     }
 }
@@ -283,5 +284,51 @@ fun RangeGauge(
             drawCircle(G.bg, 6.dp.toPx(), Offset(px, cy))
             drawCircle(G.text1, 6.dp.toPx(), Offset(px, cy), style = Stroke(2.dp.toPx()))
         }
+    }
+}
+
+
+/** Assessment levels; the only place where the reserved status colours appear (DESIGN.md v3). */
+enum class Status(val color: Color) { GOOD(G.good), CAUTION(G.caution), SERIOUS(G.serious), BAD(G.bad) }
+
+/**
+ * Assessment as a small pill: symbol + word on a faint tint of the status colour. Status never colours a number or a
+ * verdict text, and it is never carried by colour alone.
+ */
+@Composable
+fun StatusPill(text: String, status: Status, modifier: Modifier = Modifier) {
+    Row(
+        modifier
+            .height(22.dp)
+            .clip(RoundedCornerShape(11.dp))
+            .background(status.color.copy(alpha = 0.15f))
+            .padding(start = 6.dp, end = 9.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Canvas(Modifier.size(12.dp)) {
+            val w = 1.8.dp.toPx()
+            val c = status.color
+            val s = size.width
+            when (status) {
+                Status.GOOD -> {
+                    val p = Path().apply { moveTo(s * 0.18f, s * 0.55f); lineTo(s * 0.42f, s * 0.78f); lineTo(s * 0.84f, s * 0.28f) }
+                    drawPath(p, c, style = Stroke(w, cap = StrokeCap.Round, join = StrokeJoin.Round))
+                }
+                Status.CAUTION -> {
+                    drawLine(c, Offset(s / 2, s * 0.18f), Offset(s / 2, s * 0.58f), w, StrokeCap.Round)
+                    drawCircle(c, w * 0.6f, Offset(s / 2, s * 0.84f))
+                }
+                Status.SERIOUS -> {
+                    val p = Path().apply { moveTo(s * 0.2f, s * 0.66f); lineTo(s * 0.5f, s * 0.34f); lineTo(s * 0.8f, s * 0.66f) }
+                    drawPath(p, c, style = Stroke(w, cap = StrokeCap.Round, join = StrokeJoin.Round))
+                }
+                Status.BAD -> {
+                    val p = Path().apply { moveTo(s * 0.2f, s * 0.36f); lineTo(s * 0.5f, s * 0.68f); lineTo(s * 0.8f, s * 0.36f) }
+                    drawPath(p, c, style = Stroke(w, cap = StrokeCap.Round, join = StrokeJoin.Round))
+                }
+            }
+        }
+        Spacer(Modifier.width(5.dp))
+        Text(text, style = T.name, color = G.text1, maxLines = 1)
     }
 }

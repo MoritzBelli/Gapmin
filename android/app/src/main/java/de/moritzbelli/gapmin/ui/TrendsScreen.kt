@@ -92,12 +92,12 @@ private val HEART_DEFS = listOf(
 
 private val STRESS_DEFS = listOf(
     MetricDef<HealthDay>(
-        "Stress Ø", { it.stressAvg }, better = -1, color = G.stressMed,
+        "Stress Ø", { it.stressAvg }, better = -1, color = G.stress,
         ref = "0–25 Ruhe · 26–50 niedrig · 51–75 mittel · 76–100 hoch (Garmin)",
         note = "Firstbeat-Stresswert aus HRV und Puls, nur in Ruhe gemessen. Bewegung und Aktivitäten erzeugen keine Werte.",
     ),
-    MetricDef<HealthDay>("Stress Maximum", { it.stressMax }, better = -1, color = G.stressMed),
-    MetricDef<HealthDay>("Anteil Ruhe", { it.stressRest?.times(100) }, unit = "%", better = 1, color = G.stressRest),
+    MetricDef<HealthDay>("Stress Maximum", { it.stressMax }, better = -1, color = G.stress),
+    MetricDef<HealthDay>("Anteil Ruhe", { it.stressRest?.times(100) }, unit = "%", better = 1, color = G.stress),
     MetricDef<HealthDay>("Anteil hoher Stress", { it.stressHigh?.times(100) }, unit = "%", digits = 1, better = -1, color = G.stressHigh),
     MetricDef<HealthDay>(
         "Body Battery max.", { it.bbMax }, better = 1, color = G.battery,
@@ -178,7 +178,7 @@ internal fun HealthTrends(days: List<HealthDay>, selected: Int, insights: Insigh
             MetricDef<HealthDay>("VO2max (Schätzung)", { d -> vo2[d.epochDay] }, unit = "ml/kg/min", digits = 1, better = 1, color = G.oxygen),
         )
     }
-    TrendsCard("Langzeittrends", defs, days, selected, dayIndex, dayDate)
+    TrendsList("Langzeittrends", defs, days, selected, dayIndex, dayDate)
 }
 
 /** Long-term view: trends, HRV status and all health metrics against their own baseline. Today's values live on the start screen. */
@@ -214,18 +214,17 @@ fun TrendsScreen(
             }
             return@LazyColumn
         }
-        item(key = "hrv") { Box(Modifier.reveal(reveal, "hrv", 0)) { HrvGuideCard(days, insights.hrv) } }
-        item(key = "trends") { Box(Modifier.reveal(reveal, "trends", 1)) { HealthTrends(days, selected, insights) } }
+        item(key = "trends") { Box(Modifier.reveal(reveal, "trends", 0)) { HealthTrends(days, selected, insights) } }
+        item(key = "hrv") { Box(Modifier.reveal(reveal, "hrv", 1)) { HrvGuideCard(days, insights.hrv) } }
+        val sections = listOf(
+            MetricSection("Herz-Kreislauf", HEART_DEFS),
+            MetricSection("Stress & Body Battery", STRESS_DEFS),
+            MetricSection("Aktivität", activity),
+            MetricSection("Atmung & Sauerstoff", BREATH_DEFS),
+        )
+        item(key = "outliers") { Box(Modifier.reveal(reveal, "outliers", 2)) { OutlierCard("Auffällig", sections, days, selected, dayIndex, trailing = "vs. 28 Tage") } }
         item(key = "metrics") {
-            BaselineOverview(
-                "Kennzahlen", listOf(
-                    MetricSection("Herz-Kreislauf", HEART_DEFS),
-                    MetricSection("Stress & Body Battery", STRESS_DEFS),
-                    MetricSection("Aktivität", activity),
-                    MetricSection("Atmung & Sauerstoff", BREATH_DEFS),
-                ),
-                days, selected, dayDate, dayIndex, trailing = "vs. 28 Tage",
-            )
+            BaselineOverview("Alle Kennzahlen", sections, days, selected, dayDate, dayIndex, trailing = "vs. 28 Tage", collapsible = true)
         }
     }
 }
@@ -255,7 +254,7 @@ private const val HRV_GUIDE_INFO =
 private fun HrvGuideCard(days: List<HealthDay>, guide: List<HrvGuideDay>) {
     val g = guide.firstOrNull { it.roll7 != null } ?: return
     val d = days.firstOrNull { it.date == g.date }
-    val tone = when (g.status) { -1 -> G.bad; 1 -> G.caution; 0 -> G.good; else -> G.text3 }
+    val st = when (g.status) { -1 -> Status.BAD; 1 -> Status.CAUTION; 0 -> Status.GOOD; else -> null }
     val win = remember(guide) { guide.take(90).reversed() }
     val from = win.first().epochDay
     val to = win.last().epochDay
@@ -266,11 +265,8 @@ private fun HrvGuideCard(days: List<HealthDay>, guide: List<HrvGuideDay>) {
             CountUp(ms(g.roll7), { Fmt.num(it) }, "ms", T.hero.copy(fontSize = 48.sp))
             Spacer(Modifier.width(G.s3))
             Column(Modifier.padding(bottom = 8.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Dot(tone, 7.dp)
-                    Spacer(Modifier.width(6.dp))
-                    Text(HrvGuide.statusLabel(g.status), style = T.sm, color = tone)
-                }
+                if (st != null) StatusPill(HrvGuide.statusLabel(g.status), st) else Text(HrvGuide.statusLabel(g.status), style = T.sm, color = G.text2)
+                Spacer(Modifier.height(4.dp))
                 Text("7-Tage-Mittel · ${Fmt.dayShort(g.date)}", style = T.stat, color = G.text3)
             }
         }

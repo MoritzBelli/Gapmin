@@ -28,13 +28,16 @@ object G {
     val surface2 = Color.White.copy(alpha = 0.05f)
     val surface3 = Color.White.copy(alpha = 0.08f)
     val surfaceSolid = Color(0xFF101113)
+    /** Opaque panel colour, for rings around markers drawn on a panel. */
+    val panelSolid = Color(0xFF0F1012)
     val hairline = Color.White.copy(alpha = 0.07f)
     val hairlineStrong = Color.White.copy(alpha = 0.14f)
 
     // Text
     val text1 = Color(0xFFF4F5F6)
-    val text2 = Color(0xFFF4F5F6).copy(alpha = 0.6f)
-    val text3 = Color(0xFFF4F5F6).copy(alpha = 0.36f)
+    val text2 = Color(0xFFF4F5F6).copy(alpha = 0.72f)
+    /** 52 % white: ≥ 4,5 : 1 on the panels (v3, was 36 %). */
+    val text3 = Color(0xFFF4F5F6).copy(alpha = 0.52f)
 
     // Accent: exactly one brand colour (focus, active, selection)
     val accent = Color(0xFFD4FF3A)
@@ -50,32 +53,41 @@ object G {
     val runTrail = Color(0xFFFACC15)
     const val GLOW = 0.45f
 
-    val stageDeep = Color(0xFF7C6CFF)
-    val stageLight = Color(0xFF4FA8FF)
-    val stageRem = Color(0xFFE879F9)
-    val stageAwake = Color(0xFFFFB36B)
-
-    val zone1 = Color(0xFF6B7A8F)
-    val zone2 = Color(0xFF5AA9E6)
-    val zone3 = Color(0xFF7DDCA0)
-    val zone4 = Color(0xFFFFAD72)
-    val zone5 = Color(0xFFFF6B6B)
-
-    // Health data colours (one per measured quantity)
-    val heart = Color(0xFFFF6B8A)
-    val hrvColor = Color(0xFFA78BFA)
-    val battery = Color(0xFF2EE6D0)
-    val stressRest = Color(0xFF4FA8FF)
-    val stressLow = Color(0xFFFFD36B)
-    val stressMed = Color(0xFFFFA14D)
-    val stressHigh = Color(0xFFFF6B4A)
-    val activity = Color(0xFF4ADE80)
+    // Identity colours, one per measured quantity (DESIGN.md v3). The four day channels (heart, stress, Body Battery,
+    // steps) pass the colour-vision checks pairwise on the panel surface. Text never takes these colours.
+    val heart = Color(0xFFF0587A)
+    val stress = Color(0xFFCF9010)
+    val battery = Color(0xFF00A5A0)
+    val activity = Color(0xFF3A86F0)
+    val hrvColor = Color(0xFF9887EF)
+    val sleepColor = Color(0xFF6A4CE2)
     val oxygen = Color(0xFF60A5FA)
     val breath = Color(0xFF5EEAD4)
-    val sleepColor = Color(0xFF7C6CFF)
 
-    val good = Color(0xFF7DDCA0)
-    val bad = Color(0xFFFF7B7B)
+    // Sleep stages: colour and height in the hypnogram (awake is ochre, no longer the stress orange)
+    val stageDeep = Color(0xFF6A4CE2)
+    val stageLight = Color(0xFF338CED)
+    val stageRem = Color(0xFFD96BC4)
+    val stageAwake = Color(0xFFBF8E2F)
+
+    /** Stress categories as one hue, quantity by strength (rest → high). */
+    val stressRest = mix(stress, 0.30f)
+    val stressLow = mix(stress, 0.55f)
+    val stressMed = mix(stress, 0.78f)
+    val stressHigh = stress
+
+    /** Heart-rate zones Z1–Z5 as one ramp of the heart colour. */
+    val zone1 = mix(heart, 0.26f)
+    val zone2 = mix(heart, 0.44f)
+    val zone3 = mix(heart, 0.62f)
+    val zone4 = mix(heart, 0.81f)
+    val zone5 = heart
+
+    // Assessment (reserved): only as a pill or dot next to a word, never as the colour of a number or a verdict text.
+    val good = Color(0xFF0AAC23)
+    val bad = Color(0xFFDC3C3D)
+    /** Serious (between caution and bad). */
+    val serious = Color(0xFFF18A59)
 
     // Space (4 dp grid)
     val s1 = 4.dp; val s2 = 8.dp; val s3 = 12.dp; val s4 = 16.dp
@@ -85,10 +97,11 @@ object G {
     val rSm = 10.dp; val rMd = 16.dp; val rLg = 26.dp
 
     /** Training-load series. */
-    val fitness = Color(0xFF60A5FA)
-    val fatigue = Color(0xFFFF6B8A)
-    val form = Color(0xFFD4FF3A)
-    val caution = Color(0xFFFFB36B)
+    val fitness = Color(0xFF3A86F0)
+    val fatigue = Color(0xFFE24D8B)
+    /** Form (TSB) line; its bars diverge fitness ↔ fatigue around a grey middle. */
+    val form = Color(0xFFF4F5F6)
+    val caution = Color(0xFFFBB315)
 
     // Motion
     val easeOut = CubicBezierEasing(0.22f, 1f, 0.36f, 1f)
@@ -110,12 +123,11 @@ object G {
         RunCategory.TRAIL -> runTrail
     }
 
-    fun scoreColor(s: Double?) = when {
-        s == null -> surface3
-        s >= 80 -> good
-        s >= 60 -> zone4
-        else -> bad
-    }
+    /** Sleep score and score parts: identity colour, the value is carried by length, not by hue. */
+    fun scoreColor(s: Double?) = if (s == null) surface3 else sleepColor
+
+    /** Solid step of a colour on the panel surface (`f` = 0 surface … 1 full colour). */
+    fun mix(c: Color, f: Float): Color = androidx.compose.ui.graphics.lerp(Color(0xFF101113), c, f)
 }
 
 val Inter = FontFamily(
@@ -152,7 +164,9 @@ object T {
     /** Statistics, meta lines, deltas. */
     val stat = mono.copy(fontSize = 11.sp, color = G.text2, lineHeight = 15.sp)
     /** Chart axes. */
-    val axis = mono.copy(fontSize = 9.sp, color = G.text3)
+    val axis = mono.copy(fontSize = 10.sp, color = G.text3)
+    /** Small names (tiles, table columns): Inter, not capitalised (v3: only section titles are mono caps). */
+    val name = base.copy(fontSize = 12.sp, fontWeight = FontWeight.Normal, color = G.text2, lineHeight = 16.sp, fontFeatureSettings = "")
 }
 
 @Composable

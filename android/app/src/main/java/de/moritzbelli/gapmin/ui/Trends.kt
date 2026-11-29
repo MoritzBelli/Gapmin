@@ -1,5 +1,13 @@
 package de.moritzbelli.gapmin.ui
 
+import androidx.compose.animation.core.tween
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.border
 import androidx.compose.foundation.background
@@ -96,19 +104,15 @@ private val RANGES = listOf(30 to "1 M", 90 to "3 M", 180 to "6 M", 365 to "1 J"
  * Items are newest first; windows are counted back from the selected item.
  */
 @Composable
-fun <T> TrendsCard(
-    title: String,
-    defs: List<MetricDef<T>>,
+private fun <T> TrendDetail(
+    def: MetricDef<T>,
     items: List<T>,
     selected: Int,
     dayOf: (T) -> Long,
-    dateOf: (T) -> String,
+    range: Int,
 ) {
-    if (items.isEmpty() || defs.isEmpty()) return
-    var idx by remember { mutableIntStateOf(0) }
-    var range by remember { mutableIntStateOf(90) }
-    var endBack by remember { mutableIntStateOf(0) }
-    val def = defs[idx.coerceIn(0, defs.lastIndex)]
+    if (items.isEmpty()) return
+    var endBack by remember(range) { mutableIntStateOf(0) }
     val ref = dayOf(items[selected.coerceIn(0, items.lastIndex)])
     val hist = remember(items, selected) { items.drop(selected) }
     val oldest = remember(hist) { hist.minOfOrNull(dayOf) ?: ref }
@@ -156,17 +160,13 @@ fun <T> TrendsCard(
             "Blöcke: gleich lange Abschnitte rückwärts ab dem Fensterende. Δ und d (Cohen's d, gepoolte SD) gegenüber dem davor liegenden Block; ab |d| ≥ 0,5 farbig."
     }
 
-    GCard {
-        CardHead(title, "n = ${pts.size}", info = info)
-        Row(
-            Modifier.fillMaxWidth().bleed(G.s5).horizontalScroll(rememberScrollState()).padding(horizontal = G.s5),
-            horizontalArrangement = Arrangement.spacedBy(G.s2),
-        ) {
-            defs.forEachIndexed { i, d -> FilterChip(d.label, i == idx, d.color) { idx = i; cursor = null } }
+    var infoOpen by remember { mutableStateOf(false) }
+    Column(Modifier.fillMaxWidth()) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("n = ${pts.size}", style = T.stat, color = G.text3, modifier = Modifier.weight(1f))
+            InfoButton(infoOpen, { infoOpen = !infoOpen })
         }
-        Spacer(Modifier.height(G.s3))
-        Segmented(RANGES, range, { range = it; endBack = 0; cursor = null }, Modifier.fillMaxWidth())
-        Spacer(Modifier.height(G.s4))
+        InfoPanel(infoOpen, info, Modifier.padding(bottom = G.s2))
 
         // header line, chart (or empty note) and minimap always sit at the same place in the composition,
         // so dragging the minimap through a gap neither jumps nor cancels the gesture
@@ -194,13 +194,13 @@ fun <T> TrendsCard(
         if (pts.size < 8) {
             Spacer(Modifier.height(G.s3))
             Text("Trend und Kennzahlen ab 8 Messungen im Zeitraum.", style = T.sm, color = G.text3)
-            return@GCard
+            return@Column
         }
 
         // key figures
         Spacer(Modifier.height(G.s3))
         val sig = trend != null && abs(trend.slope) > 1.96 * trend.se
-        val tone = if (sig && trend != null) zTone(if (trend.slope > 0) 1.0 else -1.0, def.better) else G.text2
+        val tone = G.text1
         val row1 = listOf(
             "n" to (desc?.n?.toString() ?: "–"),
             "Ø" to (desc?.let { def.fmt(it.mean) } ?: "–"),
@@ -248,7 +248,7 @@ fun <T> TrendsCard(
                     if (ds != null && ds.n >= 3) "${def.fmt(ds.mean)} ± ${def.fmtSpread(ds.sd)}" else "–",
                     style = cell.copy(color = G.text1), modifier = Modifier.weight(1.9f), maxLines = 1, overflow = TextOverflow.Ellipsis,
                 )
-                Text(delta, style = cell.copy(color = zTone(d, def.better)), modifier = Modifier.weight(1.45f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(delta, style = cell.copy(color = G.text1), modifier = Modifier.weight(1.45f), maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(d?.let { Fmt.signed(it, 2) } ?: "–", style = cell, color = G.text2, modifier = Modifier.weight(0.55f), maxLines = 1)
             }
         }
@@ -450,6 +450,81 @@ private fun TrendCanvas(
             val px = x(day.toDouble())
             val tx = when (k) { 0 -> left; 3 -> right - t.size.width; else -> px - t.size.width / 2f }
             drawText(t, topLeft = Offset(tx, bottom + 3.dp.toPx()))
+        }
+    }
+}
+
+
+/**
+ * v3 Trends: every metric is one row (name, assessment, course of the chosen window, newest value); one range for all
+ * rows at the top. Tapping a row opens its chart and statistics below it, a second tap closes it.
+ */
+@Composable
+fun <T> TrendsList(
+    title: String,
+    defs: List<MetricDef<T>>,
+    items: List<T>,
+    selected: Int,
+    dayOf: (T) -> Long,
+    dateOf: (T) -> String,
+    trailing: String? = null,
+) {
+    if (items.isEmpty() || defs.isEmpty()) return
+    var range by rememberSaveable { mutableIntStateOf(90) }
+    var open by remember(defs) { mutableStateOf<Int?>(null) }
+    GCard(padding = G.s4) {
+        Box(Modifier.padding(horizontal = G.s1)) { CardHead(title, trailing) }
+        Segmented(RANGES, range, { range = it }, Modifier.fillMaxWidth())
+        Spacer(Modifier.height(G.s2))
+        for ((i, def) in defs.withIndex()) {
+            if (i > 0) Hairline()
+            TrendRow(def, items, selected, dayOf, range, open == i) { open = if (open == i) null else i }
+            AnimatedVisibility(open == i, enter = expandVertically(tween(G.T_SLOW, easing = G.easeOut)) + fadeIn(), exit = shrinkVertically() + fadeOut()) {
+                Column(Modifier.padding(horizontal = G.s1).padding(bottom = G.s4)) { TrendDetail(def, items, selected, dayOf, range) }
+            }
+        }
+    }
+}
+
+@Composable
+private fun <T> TrendRow(def: MetricDef<T>, items: List<T>, selected: Int, dayOf: (T) -> Long, range: Int, open: Boolean, onClick: () -> Unit) {
+    val item = items.getOrNull(selected) ?: return
+    val ref = dayOf(item)
+    // newest value within the last week, its deviation from the own 28-day baseline, the course of the window
+    val latest = remember(items, selected, def) {
+        items.drop(selected).takeWhile { ref - dayOf(it) < 7 }.firstNotNullOfOrNull { x -> def.get(x)?.takeIf { it.isFinite() }?.let { x to it } }
+    }
+    val z = remember(latest, def) {
+        latest?.let { (x, v) -> def.baseline(items, items.indexOf(x), dayOf)?.z(v) }
+    }
+    val spark = remember(items, selected, def, range) {
+        val win = if (range == 0) ((ref - (items.lastOrNull()?.let(dayOf) ?: ref)).toInt() + 1) else range
+        val step = (win / 45).coerceAtLeast(1)
+        val byDay = items.drop(selected).filter { (ref - dayOf(it)) < win }.mapNotNull { x -> def.get(x)?.takeIf { it.isFinite() }?.let { (ref - dayOf(x)).toInt() to it } }
+        (win - 1 downTo 0 step step).map { end ->
+            byDay.filter { it.first in end until end + step }.map { it.second }.takeIf { it.isNotEmpty() }?.average()
+        }
+    }
+    val st = zStatus(z, def.better)
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = 60.dp).pressable(onClick).padding(horizontal = G.s1, vertical = G.s2),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Dot(def.color, 6.dp)
+                Spacer(Modifier.width(6.dp))
+                Text(def.label, style = T.sm, color = if (open) G.text1 else G.text2, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+            Spacer(Modifier.height(4.dp))
+            if (st != null) StatusPill(statusWord(z, def.better), st)
+            else Text(z?.let { "z ${Fmt.signed(it, 1)} · üblich" } ?: "Baseline ab 5 Werten", style = T.stat, color = G.text3, maxLines = 1)
+        }
+        Spacer(Modifier.width(G.s2))
+        Sparkline(spark, def.color, Modifier.width(84.dp).height(30.dp))
+        Spacer(Modifier.width(G.s3))
+        Box(Modifier.width(78.dp), contentAlignment = Alignment.CenterEnd) {
+            ValueUnit(def.fmt(latest?.second), def.unitLabel, T.xl.copy(fontSize = 22.sp))
         }
     }
 }

@@ -68,8 +68,8 @@ import kotlin.math.cos
 import kotlin.math.max
 
 @Composable
-fun Label(text: String, modifier: Modifier = Modifier, color: Color = G.text3) {
-    Text(text.uppercase(), style = T.label, color = color, modifier = modifier, maxLines = 1, overflow = TextOverflow.Ellipsis)
+fun Label(text: String, modifier: Modifier = Modifier, color: Color = G.text2) {
+    Text(text, style = T.name, color = color, modifier = modifier, maxLines = 1, overflow = TextOverflow.Ellipsis)
 }
 
 /** Big number with a small dimmed unit, e.g. "6,12 km". */
