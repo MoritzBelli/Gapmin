@@ -23,7 +23,10 @@ data class RunSummary(
     val recoveryH: Double? = null,
 )
 
-data class TrackSample(val t: Long, val dist: Double?, val speed: Double?, val hr: Double?, val ele: Double?)
+data class TrackSample(
+    val t: Long, val dist: Double?, val speed: Double?, val hr: Double?, val ele: Double?,
+    val lat: Double? = null, val lon: Double? = null,
+)
 
 data class HypnoSeg(val offsetMin: Int, val durMin: Int, val stage: Int)
 
@@ -122,8 +125,8 @@ object Repo {
         }
 
     fun track(db: Sql, activityId: String): List<TrackSample> =
-        db.query("SELECT ts, dist_m, speed, hr, ele FROM track_points WHERE activity_id = ? ORDER BY ts", listOf(activityId))
-            .map { TrackSample(it[0].lng()!!, it[1].num(), it[2].num(), it[3].num(), it[4].num()) }
+        db.query("SELECT ts, dist_m, speed, hr, ele, lat, lon FROM track_points WHERE activity_id = ? ORDER BY ts", listOf(activityId))
+            .map { TrackSample(it[0].lng()!!, it[1].num(), it[2].num(), it[3].num(), it[4].num(), it[5].num(), it[6].num()) }
 
     fun listNights(db: Sql, limit: Int = 3650): List<SleepNight> {
         val cols = listOf(

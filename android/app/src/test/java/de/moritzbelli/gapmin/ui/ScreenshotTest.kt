@@ -14,6 +14,7 @@ import de.moritzbelli.gapmin.core.Repo
 import de.moritzbelli.gapmin.core.Schema
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.unit.dp
@@ -130,6 +131,20 @@ class ScreenshotTest {
     @Test fun runDetailLower() = render("10-lauf-analyse") {
         androidx.compose.foundation.layout.Box(androidx.compose.ui.Modifier.fillMaxSize().background(G.bg).padding(16.dp)) {
             RunAnalysisCard(state.runs[1], state.insights.training?.hr)
+        }
+    }
+    @Test fun runRouteView() = render("14-lauf-strecke") {
+        val run = state.runs.first { r -> Repo.track(db, r.id).count { it.lat != null } > 50 }
+        val series = TrackSeries.from(Repo.track(db, run.id))!!
+        androidx.compose.foundation.layout.Box(androidx.compose.ui.Modifier.fillMaxSize().background(G.bg).padding(16.dp)) {
+            androidx.compose.foundation.layout.Column(
+                androidx.compose.ui.Modifier.verticalScroll(androidx.compose.foundation.rememberScrollState()),
+                verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(12.dp),
+            ) {
+                Segmented(TrackView.entries.map { it to it.label }, TrackView.ROUTE, {}, androidx.compose.ui.Modifier.fillMaxWidth())
+                RouteHeatCard("Pace", "min/km", series, series.pace, INTENSITY, 1.4f, invert = true) { de.moritzbelli.gapmin.core.Fmt.pace(it) }
+                RouteHeatCard("Herzfrequenz", "bpm", series, series.hr, INTENSITY, 1.4f) { it.toInt().toString() }
+            }
         }
     }
 }

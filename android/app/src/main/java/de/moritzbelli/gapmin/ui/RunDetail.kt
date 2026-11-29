@@ -1,6 +1,10 @@
 package de.moritzbelli.gapmin.ui
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.animation.togetherWith
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.foundation.Canvas
@@ -71,12 +75,14 @@ fun RunDetailPager(
 ) {
     val start = runs.indexOfFirst { it.id == initialId }.coerceAtLeast(0)
     val pager = rememberPagerState(initialPage = start) { runs.size }
+    // timeline or projected onto the route; kept while swiping between runs
+    var view by rememberSaveable { mutableStateOf(TrackView.TIMELINE) }
     LaunchedEffect(pager) {
         snapshotFlow { pager.settledPage }.collect { runs.getOrNull(it)?.let { r -> onPageRun(r.id) } }
     }
     Box(Modifier.fillMaxSize().background(G.bg)) {
         HorizontalPager(pager, Modifier.fillMaxSize(), beyondViewportPageCount = 1, key = { runs[it].id }) { page ->
-            RunDetailPage(runs[page], shared, hr, loadTrack, page, runs.size)
+            RunDetailPage(runs[page], shared, hr, loadTrack, page, runs.size, view) { view = it }
         }
         // close button floats above the pages
         Box(
@@ -103,6 +109,8 @@ private fun RunDetailPage(
     loadTrack: (String, (List<TrackSample>) -> Unit) -> Unit,
     page: Int,
     count: Int,
+    view: TrackView,
+    onView: (TrackView) -> Unit,
 ) {
     val color = G.runColor(run.category)
     var track by remember(run.id) { mutableStateOf<List<TrackSample>?>(null) }
@@ -157,9 +165,27 @@ private fun RunDetailPage(
         AnimatedVisibility(t != null && t.size > 10, enter = fadeIn(tween(G.T_SLOW))) {
             val series = remember(t) { t?.let { TrackSeries.from(it) } }
             if (series != null) Column(verticalArrangement = Arrangement.spacedBy(G.s3)) {
-                if (series.pace.isNotEmpty()) LineChartCard("Pace", "min/km", series.dist, series.pace, color, invert = true) { Fmt.pace(it) }
-                if (series.hr.isNotEmpty()) LineChartCard("Herzfrequenz", "bpm", series.dist, series.hr, G.zone5) { it.roundToInt().toString() }
-                if (series.ele.isNotEmpty()) LineChartCard("Höhe", "m", series.dist, series.ele, G.text1.copy(alpha = 0.85f), fill = true) { it.roundToInt().toString() }
+                val canMap = series.hasRoute
+                if (canMap) Segmented(TrackView.entries.map { it to it.label }, view, onView, Modifier.fillMaxWidth())
+                val mode = if (canMap) view else TrackView.TIMELINE
+                val aspect = routeAspect(run.preview)
+                AnimatedContent(
+                    mode,
+                    transitionSpec = { fadeIn(tween(G.T_BASE, delayMillis = 60)) togetherWith fadeOut(tween(G.T_FAST)) },
+                    label = "trackView",
+                ) { m ->
+                    Column(verticalArrangement = Arrangement.spacedBy(G.s3)) {
+                        if (m == TrackView.TIMELINE) {
+                            if (series.pace.isNotEmpty()) LineChartCard("Pace", "min/km", series.dist, series.pace, color, invert = true) { Fmt.pace(it) }
+                            if (series.hr.isNotEmpty()) LineChartCard("Herzfrequenz", "bpm", series.dist, series.hr, G.zone5) { it.roundToInt().toString() }
+                            if (series.ele.isNotEmpty()) LineChartCard("Höhe", "m", series.dist, series.ele, G.text1.copy(alpha = 0.85f), fill = true) { it.roundToInt().toString() }
+                        } else {
+                            if (series.pace.isNotEmpty()) RouteHeatCard("Pace", "min/km", series, series.pace, INTENSITY, aspect, invert = true) { Fmt.pace(it) }
+                            if (series.hr.isNotEmpty()) RouteHeatCard("Herzfrequenz", "bpm", series, series.hr, INTENSITY, aspect) { it.roundToInt().toString() }
+                            if (series.ele.isNotEmpty()) RouteHeatCard("Höhe", "m", series, series.ele, ELEVATION, aspect) { it.roundToInt().toString() }
+                        }
+                    }
+                }
                 Text("Lange drücken und ziehen zeigt Werte an. Seitlich wischen für neuere und ältere Läufe.", style = T.stat, color = G.text3)
             }
         }
@@ -186,7 +212,17 @@ fun StatGrid(items: List<Triple<String, String, String>>, columns: Int = 2) {
 }
 
 /** Distance-indexed, smoothed series for the charts (≈ 240 points). */
-class TrackSeries(val dist: List<Double>, val pace: List<Double?>, val hr: List<Double?>, val ele: List<Double?>) {
+class TrackSeries(
+    val dist: List<Double>,
+    val pace: List<Double?>,
+    val hr: List<Double?>,
+    val ele: List<Double?>,
+    /** Position of each point (null without GPS), for the route view. */
+    val lat: List<Double?> = emptyList(),
+    val lon: List<Double?> = emptyList(),
+) {
+    val hasRoute: Boolean get() = lat.isNotEmpty() && lat.count { it != null } > lat.size / 3
+
     companion object {
         fun from(t: List<TrackSample>, n: Int = 240): TrackSeries? {
             val pts = t.filter { it.dist != null }
@@ -202,6 +238,7 @@ class TrackSeries(val dist: List<Double>, val pace: List<Double?>, val hr: List<
                 speed[i] = if (dt > 0) (pts[i].dist!! - pts[j].dist!!) / dt else pts[i].speed ?: 0.0
             }
             val dist = ArrayList<Double>(n); val pace = ArrayList<Double?>(n); val hr = ArrayList<Double?>(n); val ele = ArrayList<Double?>(n)
+            val lat = ArrayList<Double?>(n); val lon = ArrayList<Double?>(n)
             var k = 0
             for (s in 0 until n) {
                 val d = total * s / (n - 1)
@@ -213,12 +250,17 @@ class TrackSeries(val dist: List<Double>, val pace: List<Double?>, val hr: List<
                 pace.add(sp?.let { (1000 / it).coerceAtMost(15 * 60.0) })
                 hr.add((a..b).mapNotNull { pts[it].hr?.takeIf { h -> h > 0 } }.average().takeIf { !it.isNaN() })
                 ele.add((a..b).mapNotNull { pts[it].ele }.average().takeIf { !it.isNaN() })
+                // nearest sample with a fix (no smoothing: the line has to stay on the path)
+                val fix = (0..3).asSequence().flatMap { o -> sequenceOf(k - o, k + o) }
+                    .firstOrNull { it in pts.indices && pts[it].lat != null && pts[it].lon != null }
+                lat.add(fix?.let { pts[it].lat }); lon.add(fix?.let { pts[it].lon })
             }
             return TrackSeries(
                 dist,
                 if (pace.count { it != null } > n / 3) pace else emptyList(),
                 if (hr.count { it != null } > n / 3) hr else emptyList(),
                 if (ele.count { it != null } > n / 3) ele else emptyList(),
+                lat, lon,
             )
         }
     }
