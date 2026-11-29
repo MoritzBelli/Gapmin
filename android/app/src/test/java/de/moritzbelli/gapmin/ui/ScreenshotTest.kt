@@ -51,6 +51,7 @@ class ScreenshotTest {
         UiState(
             loaded = true, runs = runs, nights = nights, days = days, stats = Repo.stats(db),
             insights = Insights.compute(db, days, nights, last),
+            watch = Repo.watch(db, 100_000), profile = Repo.profile(db),
         )
     }
 
@@ -103,6 +104,27 @@ class ScreenshotTest {
                 state.days, state.nights, state.runs, state.insights, 0, {}, { d, cb -> cb(Health.daySeries(db, d)) }, list, 120.dp,
                 {}, {}, {}, {}, {},
             )
+        }
+    }
+    @Test fun todayActivity() = render("11-heute-aktivitaet") {
+        val list = androidx.compose.foundation.lazy.rememberLazyListState(initialFirstVisibleItemIndex = 4, initialFirstVisibleItemScrollOffset = 2700)
+        androidx.compose.foundation.layout.Box(androidx.compose.ui.Modifier.fillMaxSize().background(G.bg)) {
+            TodayScreen(
+                state.days, state.nights, state.runs, state.insights, 0, {}, { d, cb -> cb(Health.daySeries(db, d)) }, list, 120.dp,
+                {}, {}, {}, {}, {},
+            )
+        }
+    }
+    @Test fun dataWatch() = render("12-daten-uhr") {
+        val list = androidx.compose.foundation.lazy.rememberLazyListState(initialFirstVisibleItemIndex = 3)
+        androidx.compose.foundation.layout.Box(androidx.compose.ui.Modifier.fillMaxSize().background(G.bg)) {
+            DataScreen(state, actions, list, 120.dp)
+        }
+    }
+    @Test fun sleepGarmin() = render("13-schlaf-garmin") {
+        val list = androidx.compose.foundation.lazy.rememberLazyListState(initialFirstVisibleItemIndex = 8, initialFirstVisibleItemScrollOffset = 4000)
+        androidx.compose.foundation.layout.Box(androidx.compose.ui.Modifier.fillMaxSize().background(G.bg)) {
+            SleepScreen(state.nights, state.insights, 0, {}, list, 120.dp, {}, sleepGoalMin = state.profile.sleepGoalMin)
         }
     }
     @Test fun runDetailLower() = render("10-lauf-analyse") {
