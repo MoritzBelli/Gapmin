@@ -196,7 +196,7 @@ private fun DialReadout(b: DayBins, min: Float?, live: Boolean) {
     Column(Modifier.fillMaxWidth().padding(horizontal = G.s2, vertical = G.s1)) {
         Text(
             when {
-                t == null -> "–"
+                t == null -> "--:--"
                 live -> "JETZT · ${Fmt.time(t)}"
                 else -> Fmt.time(t)
             },
@@ -260,13 +260,13 @@ private fun DayForm(
                 onSleep,
             ),
             FormPart(
-                "Belastung", acwr?.let { Fmt.num(it, 2) } ?: "–",
+                "Last", acwr?.let { Fmt.num(it, 2) } ?: "–",
                 acwr?.let { if (it > 1.5) Level.BAD else if (it > 1.3) Level.WARN else Level.OK },
                 acwr?.let { if (it > 1.5) "sprunghafte Belastung" else if (it > 1.3) "erhöhte Belastung" else null },
                 onLoad,
             ),
             FormPart(
-                "Ruhepuls", rhr?.let { Fmt.num(it) } ?: "–",
+                "Ruhe-HF", rhr?.let { "${Fmt.num(it)} bpm" } ?: "–",
                 diff?.let { if (it >= 5) Level.WARN else Level.OK },
                 diff?.takeIf { it >= 5 }?.let { "Ruhepuls +${Fmt.num(it)}" },
                 onTrends,
