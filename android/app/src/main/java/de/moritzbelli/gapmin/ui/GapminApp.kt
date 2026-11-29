@@ -139,6 +139,7 @@ fun GapminApp(
                         loadTrack = loadTrack,
                         onPageRun = { },
                         onClose = { openRun = null },
+                        dataVersion = state.dataVersion,
                     )
                 } else {
                     Box(Modifier.fillMaxSize()) {
@@ -159,6 +160,7 @@ fun GapminApp(
                                     onOpenTraining = { runsMode = RunsMode.ANALYSIS; tab = Tab.RUNS },
                                     onOpenTrends = { tab = Tab.TRENDS },
                                     onGoToData = { tab = Tab.DATA },
+                                    dataVersion = state.dataVersion,
                                 )
                                 Tab.RUNS -> RunsScreen(
                                     state.runs, visible, filter, sort, runsMode, state.insights, runsList, bottomPad, shared,

@@ -25,6 +25,7 @@ import de.moritzbelli.gapmin.core.Profile
 import de.moritzbelli.gapmin.core.TrackSample
 import de.moritzbelli.gapmin.data.AndroidSql
 import de.moritzbelli.gapmin.data.AppDatabase
+import de.moritzbelli.gapmin.data.DailyNasSync
 import de.moritzbelli.gapmin.data.GadgetbridgeLink
 import de.moritzbelli.gapmin.data.NasSync
 import kotlinx.coroutines.Dispatchers
@@ -56,10 +57,12 @@ data class UiState(
     /** Watch battery and Gadgetbridge profile (height, weight, sleep goal). */
     val watch: WatchInfo? = null,
     val profile: Profile = Profile(null, null, null),
+    /** Steigt mit jedem Neuladen aus der Datenbank; Ansichten, die selbst nachladen (Tagesdiagramme, Strecken), hängen daran. */
+    val dataVersion: Int = 0,
 )
 
 class AppViewModel(app: Application) : AndroidViewModel(app) {
-    private val db = AppDatabase(app)
+    private val db = AppDatabase.get(app)
     private val _state = MutableStateFlow(UiState())
     val state: StateFlow<UiState> = _state.asStateFlow()
 
@@ -71,6 +74,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             runCatching { db.use { RunAnalysis.update(it) } }
             refresh()
         }
+        DailyNasSync.ensureScheduled(app)
     }
 
     private suspend fun refresh() {
@@ -92,7 +96,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 profile = runCatching { Repo.profile(sql) }.getOrDefault(Profile(null, null, null)),
             )
         }
-        _state.update { s.copy(busy = it.busy, notice = it.notice) }
+        _state.update { s.copy(busy = it.busy, notice = it.notice, dataVersion = it.dataVersion + 1) }
     }
 
     fun track(id: String, onResult: (List<TrackSample>) -> Unit) {
@@ -135,10 +139,18 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    /** Called when the app comes to the foreground: re-import the remembered export if Gadgetbridge rewrote it. */
-    fun checkWatchedExport() {
-        if (_state.value.busy != null) return
-        viewModelScope.launch { importWatchedExport(force = false) }
+    private var lastAutoRefresh = 0L
+
+    /**
+     * Beim Öffnen der App (auch aus dem Hintergrund): Uhr abfragen, Gadgetbridge exportieren lassen und einlesen.
+     * Ohne Hinweise, wenn Gadgetbridge nicht antwortet; dann wird nur ein inzwischen neu geschriebener Export eingelesen.
+     * Kurz hintereinander (Dateiauswahl, Rückkehr aus Gadgetbridge) läuft es nur einmal.
+     */
+    fun onAppOpened() {
+        val now = System.currentTimeMillis()
+        if (now - lastAutoRefresh < AUTO_REFRESH_GAP_MS) return
+        lastAutoRefresh = now
+        refreshFromWatch(auto = true)
     }
 
     /** Liest die gemerkte Exportdatei ein; ohne `force` nur, wenn sie seit dem letzten Import neu geschrieben wurde. */
@@ -157,12 +169,14 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
      * Uhr synchronisieren → Gadgetbridge exportieren lassen → Export einlesen.
      * Braucht in Gadgetbridge die aktivierte Intent-API und eine bereits gewählte Exportdatei.
      */
-    fun refreshFromWatch() {
+    fun refreshFromWatch() = refreshFromWatch(auto = false)
+
+    private fun refreshFromWatch(auto: Boolean) {
         if (_state.value.busy != null) return
         viewModelScope.launch {
             val hasExport = db.use { Repo.getSetting(it, "export_uri") }.isNotEmpty()
             if (!hasExport) {
-                _state.update { it.copy(notice = Notice(false, "Wähle zuerst die Exportdatei von Gadgetbridge")) }
+                if (!auto) _state.update { it.copy(notice = Notice(false, "Wähle zuerst die Exportdatei von Gadgetbridge")) }
                 return@launch
             }
             val link = GadgetbridgeLink(getApplication())
@@ -171,10 +185,15 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             _state.update { it.copy(busy = ImportProgress("Gadgetbridge exportiert", 0.08f)) }
             val export = link.exportDatabase()
             _state.update { it.copy(busy = null) }
+            if (auto && export != GadgetbridgeLink.Result.OK) {
+                // Gadgetbridge nicht erreichbar: still bleiben, aber einen von Hand erzeugten neuen Export trotzdem holen
+                importWatchedExport(force = false)
+                return@launch
+            }
             when (export) {
                 GadgetbridgeLink.Result.OK -> {
                     val ok = importWatchedExport(force = true)
-                    if (ok && sync == GadgetbridgeLink.Result.TIMEOUT) {
+                    if (ok && !auto && sync == GadgetbridgeLink.Result.TIMEOUT) {
                         _state.update { it.copy(notice = Notice(true, "Export eingelesen, die Uhr hat aber nicht geantwortet (verbunden?)")) }
                     }
                 }
@@ -223,8 +242,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                     ),
                 )
             }
-            val s = _state.value
-            if (s.nasUrl.isNotBlank() && s.autoSync) sync(silent = true)
+            // der NAS-Abgleich läuft nicht mehr nach jedem Import, sondern einmal täglich um 8:45 (data/DailyNasSync)
             true
         } catch (e: Exception) {
             _state.update { it.copy(busy = null, notice = Notice(false, e.message ?: e.javaClass.simpleName)) }
@@ -258,6 +276,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 Repo.setSetting(it, "nas_token", token.trim())
                 Repo.setSetting(it, "auto_sync", if (autoSync) "1" else "0")
             }
+            DailyNasSync.ensureScheduled(getApplication())
             refresh()
             if (url.isBlank()) return@launch
             val ok = NasSync.ping(url)
@@ -287,5 +306,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             refresh()
             _state.update { it.copy(notice = Notice(true, "App-Daten gelöscht")) }
         }
+    }
+
+    private companion object {
+        const val AUTO_REFRESH_GAP_MS = 2 * 60_000L
     }
 }

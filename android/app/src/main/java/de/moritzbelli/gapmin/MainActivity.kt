@@ -45,9 +45,10 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    override fun onResume() {
-        super.onResume()
-        vm.checkWatchedExport()
+    /** Jedes Öffnen der App, auch aus dem Hintergrund, holt neue Daten von der Uhr. */
+    override fun onStart() {
+        super.onStart()
+        vm.onAppOpened()
     }
 
     override fun onNewIntent(intent: Intent) {

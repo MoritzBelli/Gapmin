@@ -93,6 +93,7 @@ fun TodayScreen(
     onOpenTraining: () -> Unit,
     onOpenTrends: () -> Unit,
     onGoToData: () -> Unit,
+    dataVersion: Int = 0,
 ) {
     val d = days.getOrNull(selected)
     // the night that ended on the shown day; for the newest day fall back to the latest recorded night
@@ -104,7 +105,8 @@ fun TodayScreen(
     val reveal = rememberReveal()
     // intraday samples of the shown day, binned once for the dial and the single charts
     var series by remember(date) { mutableStateOf<DaySeries?>(null) }
-    LaunchedEffect(date) { if (date != null && d != null) loadDay(date) { series = it } }
+    // nach einem Import neu laden; die alte Kurve bleibt stehen, bis die neue da ist
+    LaunchedEffect(date, dataVersion) { if (date != null && d != null) loadDay(date) { series = it } }
     val start = remember(date) { date?.let { LocalDate.parse(it).atStartOfDay(ZoneId.systemDefault()).toEpochSecond() } ?: 0L }
     val bins = remember(series, start) { DayBins(series, start) }
     // reading cursor in minutes after midnight, shared by the dial and all charts of the day

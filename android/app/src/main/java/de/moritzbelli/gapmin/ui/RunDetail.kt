@@ -72,6 +72,7 @@ fun RunDetailPager(
     loadTrack: (String, (List<TrackSample>) -> Unit) -> Unit,
     onPageRun: (String) -> Unit,
     onClose: () -> Unit,
+    dataVersion: Int = 0,
 ) {
     val start = runs.indexOfFirst { it.id == initialId }.coerceAtLeast(0)
     val pager = rememberPagerState(initialPage = start) { runs.size }
@@ -82,7 +83,7 @@ fun RunDetailPager(
     }
     Box(Modifier.fillMaxSize().background(G.bg)) {
         HorizontalPager(pager, Modifier.fillMaxSize(), beyondViewportPageCount = 1, key = { runs[it].id }) { page ->
-            RunDetailPage(runs[page], shared, hr, loadTrack, page, runs.size, view) { view = it }
+            RunDetailPage(runs[page], shared, hr, loadTrack, page, runs.size, view, dataVersion) { view = it }
         }
         // close button floats above the pages
         Box(
@@ -110,11 +111,12 @@ private fun RunDetailPage(
     page: Int,
     count: Int,
     view: TrackView,
+    dataVersion: Int,
     onView: (TrackView) -> Unit,
 ) {
     val color = G.runColor(run.category)
     var track by remember(run.id) { mutableStateOf<List<TrackSample>?>(null) }
-    LaunchedEffect(run.id) { loadTrack(run.id) { track = it } }
+    LaunchedEffect(run.id, dataVersion) { loadTrack(run.id) { track = it } }
 
     Column(
         Modifier

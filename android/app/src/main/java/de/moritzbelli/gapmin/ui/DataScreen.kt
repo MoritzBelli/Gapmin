@@ -256,8 +256,8 @@ private fun NasCard(state: UiState, actions: DataActions) {
         Spacer(Modifier.height(G.s3))
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
-                Text("Nach jedem Import synchronisieren", style = T.sm, color = G.text1)
-                Text("wenn der NAS erreichbar ist (LAN, WireGuard)", style = T.sm, color = G.text3)
+                Text("Täglich um 8:45 synchronisieren", style = T.sm, color = G.text1)
+                Text("im Hintergrund, wenn der NAS erreichbar ist (LAN, WireGuard)", style = T.sm, color = G.text3)
             }
             Switch(
                 auto, { auto = it },
