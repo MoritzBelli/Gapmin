@@ -155,7 +155,7 @@ fun RouteHeatCard(
                 val b = at(i) ?: continue
                 val v = listOfNotNull(y[i - 1], y[i]).takeIf { it.isNotEmpty() }?.average() ?: continue
                 val c = ramp(stops, frac(v))
-                if (pass == 0) drawLine(c.copy(alpha = 0.18f), a, b, sw * 3f, cap = StrokeCap.Round)
+                if (pass == 0) drawLine(c.copy(alpha = 0.16f), a, b, sw * 3f, cap = StrokeCap.Butt)
                 else drawLine(c, a, b, sw, cap = StrokeCap.Round)
             }
 
