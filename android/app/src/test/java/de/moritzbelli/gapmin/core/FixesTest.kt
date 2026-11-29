@@ -34,6 +34,27 @@ class FixesTest {
     }
 
     @Test
+    fun sparseRecordsAndClockChanges() {
+        // the watch writes a record only every few minutes: 1200 steps in 5 minutes are real, not a glitch
+        val c = Cumulative.steps(berlin)
+        c.delta(ts("2026-11-29", 9, 0), 1000)
+        assertEquals(1200L, c.delta(ts("2026-11-29", 9, 5), 2200))
+        // but 5000 steps in one minute are
+        assertNull(c.delta(ts("2026-11-29", 9, 6), 7200))
+        // watch clock set back by an hour: older, lower totals reappear in between and must not be counted again
+        val k = Cumulative.steps(berlin)
+        val t0 = ts("2026-11-29", 9, 0)
+        val seq = listOf(t0 to 3000L, t0 + 60 to 3010L, t0 + 120 to 2600L, t0 + 180 to 3030L, t0 + 240 to 2610L, t0 + 300 to 3050L)
+        val sum = seq.mapNotNull { (t, v) -> k.delta(t, v) }.drop(1).sum()
+        assertEquals(50L, sum)
+        // a watch with a wrong time zone restarts its counter at 01:00 local: still a reset
+        val z = Cumulative.steps(berlin)
+        z.delta(ts("2026-11-29", 0, 58), 9000)
+        z.delta(ts("2026-11-29", 0, 59), 9002)
+        assertEquals(4L, z.delta(ts("2026-11-29", 1, 0), 4))
+    }
+
+    @Test
     fun storedRunningTotalsAreConvertedOnUpgrade() {
         val db = JdbcSql.open(null)
         Schema.migrate(db)

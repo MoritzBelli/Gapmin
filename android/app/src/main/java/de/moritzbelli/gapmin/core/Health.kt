@@ -34,7 +34,7 @@ data class HealthDay(
 
 data class DaySeries(
     val stress: List<Sample>, val bb: List<Sample>, val hr: List<Sample>, val startTs: Long, val endTs: Long,
-    /** steps per minute sample (same plausibility filter as the daily sum) */
+    /** steps per sample (one sample can cover several minutes; plausibility is checked on import, see Cumulative) */
     val steps: List<Sample> = emptyList(),
 )
 
@@ -75,7 +75,7 @@ object Health {
 
         db.forEach(
             """SELECT $localDay d, AVG(hr), MIN(hr), MAX(hr), COUNT(hr),
-                      SUM(CASE WHEN steps BETWEEN 0 AND 400 THEN steps END), SUM(CASE WHEN active_kcal BETWEEN 0 AND 100 THEN active_kcal END)
+                      SUM(CASE WHEN steps >= 0 THEN steps END), SUM(CASE WHEN active_kcal >= 0 THEN active_kcal END)
                FROM minute_samples WHERE ts >= ? GROUP BY d""",
             listOf(from),
         ) { r ->
@@ -213,7 +213,7 @@ object Health {
             .mapNotNull { r -> r[1].num()?.let { Sample(r[0].lng()!!, it) } }
         val hr = db.query("SELECT ts, hr FROM minute_samples WHERE hr IS NOT NULL AND ts >= ? AND ts < ? ORDER BY ts", listOf(a, b))
             .map { r -> Sample(r[0].lng()!!, r[1].num()!!) }
-        val steps = db.query("SELECT ts, steps FROM minute_samples WHERE steps BETWEEN 1 AND 400 AND ts >= ? AND ts < ? ORDER BY ts", listOf(a, b))
+        val steps = db.query("SELECT ts, steps FROM minute_samples WHERE steps > 0 AND ts >= ? AND ts < ? ORDER BY ts", listOf(a, b))
             .map { r -> Sample(r[0].lng()!!, r[1].num()!!) }
         return DaySeries(metric("stress"), metric("body_battery"), hr, a, b, steps)
     }

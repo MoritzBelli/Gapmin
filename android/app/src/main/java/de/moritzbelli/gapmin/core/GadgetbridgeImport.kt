@@ -205,7 +205,7 @@ class GadgetbridgeImport(
         val minute = db.prepare("INSERT OR REPLACE INTO minute_samples VALUES (?,?,?,?,?,?,?,?)").also { stmts.add(it) }
         // steps, distance and active calories are running totals of the day in Gadgetbridge (see Cumulative)
         val counters = HashMap<String, Array<Cumulative>>()
-        fun counters(d: String) = counters.getOrPut(d) { Array(3) { Cumulative(zone) } }
+        fun counters(d: String) = counters.getOrPut(d) { arrayOf(Cumulative.steps(zone), Cumulative.distanceCm(zone), Cumulative.kcal(zone)) }
         series.add(
             Series(
                 "GARMIN_ACTIVITY_SAMPLE", listOf("heartrate", "steps", "rawintensity", "rawkind", "distancecm", "activecalories"),
