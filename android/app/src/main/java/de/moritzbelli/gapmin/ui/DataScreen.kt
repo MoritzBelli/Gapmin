@@ -59,6 +59,8 @@ class DataActions(
     val saveNas: (String, String, Boolean) -> Unit,
     val sync: () -> Unit,
     val wipe: () -> Unit,
+    /** Year of birth and sex (null = unknown). */
+    val saveProfile: (Int?, Boolean?) -> Unit = { _, _ -> },
 )
 
 @Composable
@@ -119,8 +121,8 @@ fun DataScreen(state: UiState, actions: DataActions, listState: LazyListState, b
             }
         }
         state.watch?.let { w -> item { WatchCard(w) } }
-        if (state.profile.heightCm != null || state.profile.weightKg != null || state.profile.sleepGoalMin != null) {
-            item { ProfileCard(state.profile) }
+        if (state.days.isNotEmpty() || state.profile.heightCm != null || state.profile.weightKg != null || state.profile.sleepGoalMin != null) {
+            item { ProfileCard(state.profile, actions) }
         }
         item { NasCard(state, actions) }
         item {
@@ -184,18 +186,47 @@ private fun List<Double?>.fillForward(): List<Double?> {
 }
 
 @Composable
-private fun ProfileCard(p: Profile) {
+private fun ProfileCard(p: Profile, actions: DataActions) {
+    var year by rememberSaveable(p.birthYear) { mutableStateOf(p.birthYear?.toString() ?: "") }
+    var male by rememberSaveable(p.male) { mutableStateOf(p.male) }
+    val colors = OutlinedTextFieldDefaults.colors(
+        focusedBorderColor = G.accent,
+        unfocusedBorderColor = G.hairlineStrong,
+        focusedTextColor = G.text1,
+        unfocusedTextColor = G.text1,
+        cursorColor = G.accent,
+        focusedLabelColor = G.accent,
+        unfocusedLabelColor = G.text3,
+    )
+    val parsed = year.trim().toIntOrNull()?.takeIf { it in 1900..java.time.LocalDate.now().year - 10 }
+    val changed = parsed != p.birthYear || male != p.male
     GCard {
-        CardHead("Profil", "aus Gadgetbridge")
-        Spacer(Modifier.height(G.s2))
+        CardHead(
+            "Profil", if (p.manual) "Alter/Geschlecht von Hand" else "aus Gadgetbridge",
+            "Größe, Gewicht und Schlafziel kommen aus Gadgetbridge. Geburtsjahr und Geschlecht braucht der Langlebigkeitsindex für das " +
+                "VO2max-Perzentil (Normwerte der HUNT-Studie). Von Hand gesetzte Werte bleiben bei späteren Importen erhalten.",
+        )
         Row(Modifier.fillMaxWidth()) {
             StatCell("Größe", Fmt.num(p.heightCm), "cm", Modifier.weight(1f))
             StatCell("Gewicht", Fmt.num(p.weightKg, 1), "kg", Modifier.weight(1f))
             StatCell("BMI", Fmt.num(p.bmi, 1), "", Modifier.weight(1f))
             StatCell("Schlafziel", p.sleepGoalMin?.let { Fmt.hm(it) } ?: "–", "h", Modifier.weight(1f))
         }
+        Spacer(Modifier.height(G.s4))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            OutlinedTextField(
+                year, { v -> year = v.filter { it.isDigit() }.take(4) }, Modifier.weight(1f),
+                label = { Text("Geburtsjahr") }, placeholder = { Text("1990") },
+                singleLine = true, colors = colors, shape = RoundedCornerShape(G.rMd), textStyle = T.md,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+            )
+            Spacer(Modifier.width(G.s3))
+            Segmented(listOf<Pair<Boolean?, String>>(true to "Mann", false to "Frau", null to "–"), male, { male = it }, Modifier.weight(1.4f))
+        }
         Spacer(Modifier.height(G.s3))
-        Text("Änderst du die Werte in Gadgetbridge, übernimmt Gapmin sie beim nächsten Import.", style = T.sm, color = G.text3)
+        PillButton("Speichern", Modifier.fillMaxWidth(), primary = changed, enabled = changed && (parsed != null || year.isBlank())) {
+            actions.saveProfile(parsed, male)
+        }
     }
 }
 

@@ -158,7 +158,17 @@ private fun activityDefs(week: Map<Long, Double>) = listOf(
 internal fun HealthTrends(days: List<HealthDay>, selected: Int, insights: Insights? = null) {
     val defs = remember(days, insights) {
         val a = activityDefs(weekIntensity(days))
-        val base = listOf(HEART_DEFS[0], HEART_DEFS[1], HEART_DEFS[4], STRESS_DEFS[0], STRESS_DEFS[2], STRESS_DEFS[4], a[0], a[1], a[5], BREATH_DEFS[2])
+        // longevity index first (docs/research/langlebigkeit.md)
+        val li = insights?.longevity?.history?.associate { it.epochDay to it.index }
+        val index = li?.let { m ->
+            listOf(
+                MetricDef<HealthDay>(
+                    "Langlebigkeitsindex", { d -> m[d.epochDay] }, digits = 0, better = 1, color = G.text1, refLo = 70.0, refHi = 85.0, ref = "70–85 gut",
+                    note = "Gewichteter Index aus Fitness, Aktivität, Ruhepuls und Schlaf über je 28 Tage. Herleitung unter Heute.",
+                ),
+            )
+        } ?: emptyList()
+        val base = index + listOf(HEART_DEFS[0], HEART_DEFS[1], HEART_DEFS[4], STRESS_DEFS[0], STRESS_DEFS[2], STRESS_DEFS[4], a[0], a[1], a[5], BREATH_DEFS[2])
         val t = insights?.training ?: return@remember base
         // training-derived series on the same day axis (see docs/research/training.md)
         val vo2 = t.vo2.associate { it.epochDay to it.value }

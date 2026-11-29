@@ -123,3 +123,10 @@ Mit einem echten Export: Tageswerte aus der Rohtabelle nach der Gadgetbridge-Reg
 und der Uhr vergleichen. Die FIT-Dateien lassen sich mit Python `fitparse` lesen. Das ist die Wahrheit der Uhr (Tag nach Uhrzeit
 der Uhr). Tests: `FixesTest.countsLikeGadgetbridge` (echter Ausschnitt) und
 `distanceFollowsEveryActivityTypeOfTheMonitoringFiles`.
+
+## Benutzer (Tabelle `USER`)
+- `BIRTHDAY` (Datum in ms) und `GENDER` (0 weiblich, 1 männlich, 2 andere) aus Gadgetbridges Profil. Gapmin übernimmt Geburtsjahr
+  und Geschlecht für das VO2max-Perzentil des Langlebigkeitsindex. `BIRTHDAY = 0` (1.1.1970) gilt als nicht gesetzt.
+  Noch nicht an einem echten Export geprüft; in Gapmin unter Daten änderbar, von Hand gesetzte Werte überschreibt der Import nicht.
+- Kadenz aus `minute_samples`: Ein Datensatz enthält die Schritte seit dem letzten gemessenen Datensatz (Lückenminuten sind `NULL`).
+  Für Schritte pro Minute verteilt Gapmin sie gleichmäßig über höchstens 15 Minuten.

@@ -64,3 +64,7 @@ Karte **HRV-Steuerung** in Trends und Signal „HRV“ auf Heute (`core/Rhythm.k
 - Natarajan A et al. Measurement of respiratory rate using wearable devices and applications to COVID-19 detection. *npj Digit Med* 2021. doi:10.1038/s41746-021-00493-6
 - American Heart Association: „All About Heart Rate (Pulse)“ (heart.org)
 - Garmin: Stress-Level- und Body-Battery-Erklärungen (support.garmin.com); Firstbeat Analytics White Papers
+
+---
+
+Gesamtindex über Fitness, Aktivität, Ruhepuls und Schlaf: siehe [langlebigkeit.md](langlebigkeit.md).

@@ -36,6 +36,7 @@ class MainActivity : ComponentActivity() {
             saveNas = vm::saveNas,
             sync = { vm.syncNow() },
             wipe = vm::wipe,
+            saveProfile = vm::saveProfile,
         )
         setContent {
             GapminTheme {

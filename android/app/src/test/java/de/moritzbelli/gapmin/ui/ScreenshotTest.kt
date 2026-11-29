@@ -44,6 +44,8 @@ class ScreenshotTest {
         Schema.migrate(db)
         GadgetbridgeImport(db, { JdbcSql.open(it, readOnly = true) }, File(System.getProperty("java.io.tmpdir"), "gapmin-shot")).run(demo)
         RunAnalysis.update(db)
+        // the demo user has no birthday; set one so the fitness part of the longevity index shows
+        Repo.setProfile(db, 1990, true)
         val nights = Repo.listNights(db)
         val days = Health.listDays(db, 100_000)
         val runs = Repo.listRuns(db)
@@ -99,7 +101,7 @@ class ScreenshotTest {
         }
     }
     @Test fun todayLower() = render("9-heute-kennzahlen") {
-        val list = androidx.compose.foundation.lazy.rememberLazyListState(initialFirstVisibleItemIndex = 3)
+        val list = androidx.compose.foundation.lazy.rememberLazyListState(initialFirstVisibleItemIndex = 4)
         androidx.compose.foundation.layout.Box(androidx.compose.ui.Modifier.fillMaxSize().background(G.bg)) {
             TodayScreen(
                 state.days, state.nights, state.runs, state.insights, 0, {}, { d, cb -> cb(Health.daySeries(db, d)) }, list, 120.dp,
@@ -108,7 +110,7 @@ class ScreenshotTest {
         }
     }
     @Test fun todayActivity() = render("11-heute-aktivitaet") {
-        val list = androidx.compose.foundation.lazy.rememberLazyListState(initialFirstVisibleItemIndex = 4, initialFirstVisibleItemScrollOffset = 2700)
+        val list = androidx.compose.foundation.lazy.rememberLazyListState(initialFirstVisibleItemIndex = 5, initialFirstVisibleItemScrollOffset = 2700)
         androidx.compose.foundation.layout.Box(androidx.compose.ui.Modifier.fillMaxSize().background(G.bg)) {
             TodayScreen(
                 state.days, state.nights, state.runs, state.insights, 0, {}, { d, cb -> cb(Health.daySeries(db, d)) }, list, 120.dp,
@@ -127,6 +129,17 @@ class ScreenshotTest {
         androidx.compose.foundation.layout.Box(androidx.compose.ui.Modifier.fillMaxSize().background(G.bg)) {
             SleepScreen(state.nights, state.insights, 0, {}, list, 120.dp, {}, sleepGoalMin = state.profile.sleepGoalMin)
         }
+    }
+    @Test fun longevity() = render("15-langlebigkeit") {
+        LongevityScreen(state.insights.longevity, {}, {})
+    }
+    @Test fun longevityDerivation() = render("16-langlebigkeit-herleitung") {
+        val list = androidx.compose.foundation.lazy.rememberLazyListState(initialFirstVisibleItemIndex = 3)
+        LongevityScreen(state.insights.longevity, {}, {}, list)
+    }
+    @Test fun longevityExtras() = render("17-langlebigkeit-kennzahlen") {
+        val list = androidx.compose.foundation.lazy.rememberLazyListState(initialFirstVisibleItemIndex = 4, initialFirstVisibleItemScrollOffset = 1400)
+        LongevityScreen(state.insights.longevity, {}, {}, list)
     }
     @Test fun runDetailLower() = render("10-lauf-analyse") {
         androidx.compose.foundation.layout.Box(androidx.compose.ui.Modifier.fillMaxSize().background(G.bg).padding(16.dp)) {

@@ -86,8 +86,10 @@ fun GapminApp(
     dismissNotice: () -> Unit,
     initialTab: Tab? = null,
     initialRun: String? = null,
+    initialLongevity: Boolean = false,
 ) {
     var tab by rememberSaveable { mutableStateOf(initialTab ?: Tab.TODAY) }
+    var openLongevity by rememberSaveable { mutableStateOf(initialLongevity) }
     var openRun by rememberSaveable { mutableStateOf(initialRun) }
     var filter by rememberSaveable { mutableStateOf<RunCategory?>(null) }
     var sort by rememberSaveable { mutableStateOf(RunSort.DATE) }
@@ -116,6 +118,7 @@ fun GapminApp(
 
     BackHandler(openRun != null) { openRun = null }
     BackHandler(openRun == null && tab != Tab.TODAY) { tab = Tab.TODAY }
+    BackHandler(openLongevity) { openLongevity = false }
 
     val navInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     val bottomPad = navInset + 104.dp
@@ -161,6 +164,7 @@ fun GapminApp(
                                     onOpenTrends = { tab = Tab.TRENDS },
                                     onGoToData = { tab = Tab.DATA },
                                     dataVersion = state.dataVersion,
+                                    onOpenLongevity = { openLongevity = true },
                                 )
                                 Tab.RUNS -> RunsScreen(
                                     state.runs, visible, filter, sort, runsMode, state.insights, runsList, bottomPad, shared,
@@ -203,6 +207,18 @@ fun GapminApp(
                             busy = state.busy != null,
                             modifier = Modifier.align(Alignment.BottomCenter),
                         )
+                        // longevity index details above the tabs
+                        AnimatedVisibility(
+                            openLongevity,
+                            enter = fadeIn(tween(G.T_BASE)) + slideInVertically(tween(G.T_SLOW, easing = G.easeOut)) { it / 12 },
+                            exit = fadeOut(tween(G.T_FAST)) + slideOutVertically(tween(G.T_BASE)) { it / 16 },
+                        ) {
+                            LongevityScreen(
+                                state.insights.longevity,
+                                onClose = { openLongevity = false },
+                                onGoToData = { openLongevity = false; tab = Tab.DATA },
+                            )
+                        }
                     }
                 }
             }

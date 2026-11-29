@@ -85,8 +85,16 @@ data class WatchInfo(
 }
 
 /** Body data from Gadgetbridge's user settings. */
-data class Profile(val heightCm: Double?, val weightKg: Double?, val sleepGoalMin: Double?) {
+/**
+ * Body data from Gadgetbridge. Year of birth and sex come from Gadgetbridge's user too and can be set in the app (`manual`);
+ * the longevity index needs them for the fitness percentile.
+ */
+data class Profile(
+    val heightCm: Double?, val weightKg: Double?, val sleepGoalMin: Double?,
+    val birthYear: Int? = null, val male: Boolean? = null, val manual: Boolean = false,
+) {
     val bmi: Double? get() = if (heightCm != null && weightKg != null && heightCm > 0) weightKg / (heightCm / 100 * heightCm / 100) else null
+    val li: LiProfile get() = LiProfile(birthYear, male)
 }
 
 data class Stats(val activities: Int, val nights: Int, val samples: Long, val lastImport: Long?, val lastSync: Long?)
@@ -197,7 +205,22 @@ object Repo {
 
     fun profile(db: Sql): Profile {
         fun m(k: String) = db.one("SELECT value FROM meta WHERE key = ?", listOf("profile:$k")).num()
-        return Profile(m("height_cm"), m("weight_kg"), m("sleep_goal_min"))
+        return Profile(
+            m("height_cm"), m("weight_kg"), m("sleep_goal_min"),
+            birthYear = m("birth_year")?.toInt()?.takeIf { it in 1900..2100 },
+            male = m("sex")?.let { if (it == 1.0) true else if (it == 0.0) false else null },
+            manual = m("manual") == 1.0,
+        )
+    }
+
+    /** Year of birth and sex set by hand; they then take precedence over Gadgetbridge's values on later imports. */
+    fun setProfile(db: Sql, birthYear: Int?, male: Boolean?) {
+        fun set(k: String, v: Any?) =
+            if (v == null) db.exec("DELETE FROM meta WHERE key = ?", listOf("profile:$k"))
+            else db.exec("INSERT OR REPLACE INTO meta (key, value) VALUES (?, ?)", listOf("profile:$k", v.toString()))
+        set("birth_year", birthYear)
+        set("sex", male?.let { if (it) 1 else 0 })
+        set("manual", 1)
     }
 
     fun getSetting(db: Sql, key: String): String =

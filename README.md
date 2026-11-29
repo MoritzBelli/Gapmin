@@ -18,6 +18,7 @@ Die App liest den Gadgetbridge-Export direkt auf dem Handy und funktioniert offl
 - [x] **Läufe**: Galerie mit Neon-Streckenformen, Monatsgruppen, Filter nach Lauftyp (automatisch klassifiziert), Detailansicht mit Pace-, HF- und Höhenprofil, Wischen zwischen Läufen
 - [x] **Training** ([Recherche](docs/research/training.md)): Banister-TRIMP, Fitness/Ermüdung/Form (CTL/ATL/TSB), ACWR (EWMA), Monotonie und Strain, Intensitätsverteilung (Seiler, Polarisationsindex), VO2max-Schätzung (ACSM + %HRR), VDOT, Bestzeiten und Riegel-Prognosen; je Lauf TRIMP, Efficiency Factor, Entkopplung, steigungskorrigierte Pace (Minetti), Zonen, Splits; Garmin-Werte aus dem Connect-Export
 - [x] **Schlaf**: Gapmin-Schlafscore auf Basis aktueller Studien ([Recherche & Konzept](docs/research/schlaf-score.md)), Hypnogramm, Teilscores, alle Nachtwerte, Verlauf; Rhythmus mit Sleep Regularity Index, Social Jetlag, Chronotyp, Schlafbilanz und Schlaffenster
+- [x] **Langlebigkeitsindex** ([Recherche & Konzept](docs/research/langlebigkeit.md)): Gesamtindex 0–100 aus VO2max-Perzentil, Schritten, Intensitätsminuten, Ruhepuls, Schlafregelmäßigkeit und -dauer, bewertet entlang veröffentlichter Mortalitätskurven und gewichtet nach der Evidenz; Hebel, Fitnessalter, Peak-30-Kadenz, zügige Minuten, Ruhepuls-Verlauf, nächtlicher Pulsabfall
 - [x] **Trends**: HRV-Steuerung (7-Tage-ln-RMSSD gegen SWC), Langzeittrends mit Minimap, alle Gesundheitskennzahlen gegen die Baseline ([Methodik](docs/research/gesundheit.md))
 - [x] **Import**: Gadgetbridge-ZIP oder -Datenbank, inkrementell, GPX- und FIT-Strecken; die App merkt sich die Exportdatei und übernimmt neue Daten beim Öffnen automatisch, „Öffnen mit“/„Teilen“ aus anderen Apps
 - [x] **NAS**: FastAPI + PostgreSQL/TimescaleDB, Sync per Upload, Tages- und Wochenansichten in SQL
@@ -48,7 +49,7 @@ docker compose up -d    # API auf Port 8085
 
 | Pfad | Inhalt |
 |---|---|
-| `android/app/src/main/java/de/moritzbelli/gapmin/core/` | Plattformunabhängiger Kern: Schema, Gadgetbridge-Import, GPX/FIT, Läufe, Schlafscore, Lauf- und Trainingsanalyse, Rhythmus, HRV-Steuerung |
+| `android/app/src/main/java/de/moritzbelli/gapmin/core/` | Plattformunabhängiger Kern: Schema, Gadgetbridge-Import, GPX/FIT, Läufe, Schlafscore, Lauf- und Trainingsanalyse, Rhythmus, HRV-Steuerung, Langlebigkeitsindex |
 | `android/app/src/main/java/de/moritzbelli/gapmin/data/` | SQLite (gebündelt), NAS-Sync |
 | `android/app/src/main/java/de/moritzbelli/gapmin/ui/` | Compose-Oberfläche: Heute (Chronogramm), Läufe + Analyse, Detail, Schlaf, Trends, Daten, Bausteine (`Kit.kt`, `Charts.kt`), Design-Tokens (`Theme.kt`) |
 | `server/` | NAS-API, Migrationen (PostgreSQL/TimescaleDB), Docker Compose |

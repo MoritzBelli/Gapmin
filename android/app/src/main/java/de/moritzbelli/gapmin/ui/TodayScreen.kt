@@ -94,6 +94,7 @@ fun TodayScreen(
     onOpenTrends: () -> Unit,
     onGoToData: () -> Unit,
     dataVersion: Int = 0,
+    onOpenLongevity: () -> Unit = {},
 ) {
     val d = days.getOrNull(selected)
     // the night that ended on the shown day; for the newest day fall back to the latest recorded night
@@ -150,6 +151,12 @@ fun TodayScreen(
                     dayOfMonth = { LocalDate.parse(it.date).dayOfMonth },
                     weekday = { Fmt.weekdayLetter(it.date) },
                 )
+            }
+        }
+        // the longevity index is the central element: 28-day level up to the shown day (docs/research/langlebigkeit.md)
+        insights.longevity?.let { li ->
+            item(key = "longevity") {
+                LongevityHero(li, d?.epochDay ?: LocalDate.parse(date).toEpochDay(), onOpenLongevity, Modifier.reveal(reveal, "longevity", 0))
             }
         }
         if (d != null) {

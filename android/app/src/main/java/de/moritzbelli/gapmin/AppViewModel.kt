@@ -267,6 +267,17 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
     }.getOrNull()
 
+    // ---- profile -------------------------------------------------------
+
+    /** Year of birth and sex for the longevity index (fitness percentile); set by hand, kept over later imports. */
+    fun saveProfile(birthYear: Int?, male: Boolean?) {
+        viewModelScope.launch {
+            db.use { Repo.setProfile(it, birthYear, male) }
+            refresh()
+            _state.update { it.copy(notice = Notice(true, "Profil gespeichert")) }
+        }
+    }
+
     // ---- NAS -----------------------------------------------------------
 
     fun saveNas(url: String, token: String, autoSync: Boolean) {

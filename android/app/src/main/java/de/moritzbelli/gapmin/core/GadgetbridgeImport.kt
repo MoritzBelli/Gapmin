@@ -357,6 +357,18 @@ class GadgetbridgeImport(
                 r[2].num()?.takeIf { it in 180.0..720.0 }?.let { metaSet("profile:sleep_goal_min", it) }
             }
         }
+        // year of birth and sex of Gadgetbridge's user (BIRTHDAY as date in ms, GENDER 0 female, 1 male, 2 other), unless set in the app
+        if ("USER" in tables && metaGet("profile:manual") != "1") {
+            val c = columns("USER")
+            val r = if (c["birthday"] != null) gb.query("SELECT ${c["birthday"]}, ${c["gender"] ?: "NULL"} FROM \"USER\" ORDER BY ${c["id"] ?: "_id"} DESC LIMIT 1").firstOrNull() else null
+            if (r != null) {
+                // 0 (1 Jan 1970) is what an unset profile looks like, not a birthday
+                r[0].lng()?.takeIf { it != 0L }?.let { b -> if (kotlin.math.abs(b) > 100_000_000_000L) b / 1000 else b }?.let { s ->
+                    java.time.Instant.ofEpochSecond(s).atZone(java.time.ZoneOffset.UTC).year
+                }?.takeIf { it in 1900..java.time.LocalDate.now().year - 10 }?.let { metaSet("profile:birth_year", it) }
+                when (r[1].lng()) { 0L -> metaSet("profile:sex", 0); 1L -> metaSet("profile:sex", 1) }
+            }
+        }
 
         // ---- daily records (Garmin Connect data export, see scripts/garmin_export_to_gb.py) ----
         if ("GAPMIN_DAILY" in tables) {
