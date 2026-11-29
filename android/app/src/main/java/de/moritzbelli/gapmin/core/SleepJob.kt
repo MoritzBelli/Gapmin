@@ -273,6 +273,12 @@ object SleepJob {
                 for (x in items.sortedBy { it.night }) {
                     val existing = db.one("SELECT device_id FROM sleep_nights WHERE night = ?", listOf(x.night)).str()
                     if (existing != null && existing != device) continue
+                    // the watch's own stage data for this night: SleepJob.recompute computes it from there
+                    if (db.one(
+                            "SELECT 1 FROM metric_samples WHERE metric = 'sleep_stage' AND device_id = ? AND ts > ? AND ts <= ? LIMIT 1",
+                            listOf(device, x.startTs, x.endTs),
+                        ) != null
+                    ) continue
                     val deepMin = x.deepS / 60; val lightMin = x.lightS / 60; val remMin = x.remS / 60; val awakeMin = x.awakeS / 60
                     val tst = deepMin + lightMin + remMin
                     if (tst < 120 || x.endTs <= x.startTs) continue

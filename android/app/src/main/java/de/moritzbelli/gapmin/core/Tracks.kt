@@ -242,6 +242,18 @@ object Fit {
     }
 
     /**
+     * Full timestamp (unix s) from a timestamp_16 field, counted on from the last full timestamp (unix s). A difference of
+     * more than half the 16-bit range is read as a step back: when the watch's clock is set back (e.g. GPS time sync), the
+     * next records lie before the last full timestamp and must not jump 18 h ahead.
+     */
+    fun fromTs16(lastUnix: Long, t16: Long): Long {
+        val last = lastUnix - FIT_EPOCH
+        var d = (t16 - last) and 0xFFFF
+        if (d >= 0x8000) d -= 0x10000
+        return lastUnix + d
+    }
+
+    /**
      * Generic message scan: calls [onMessage] for every data message whose global number is in [wanted], with its timestamp
      * (field 253 or compressed header, unix s; null if none), the last full timestamp seen in the file (for timestamp_16
      * fields, unix s) and the 1/2/4-byte fields as unsigned values (invalid values left out).

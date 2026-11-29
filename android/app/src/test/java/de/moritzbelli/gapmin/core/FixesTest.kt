@@ -83,6 +83,19 @@ class FixesTest {
     }
 
     @Test
+    fun timestamp16CountsOnFromTheLastFullTimestamp() {
+        val epoch = 631065600L
+        val last = epoch + 1_164_874_620L
+        val low = (last - epoch) and 0xFFFF
+        assertEquals(last + 60, Fit.fromTs16(last, (low + 60) and 0xFFFF))
+        // across the 16-bit wrap
+        val nearWrap = epoch + 0x1_0000L * 20_000 - 30
+        assertEquals(nearWrap + 90, Fit.fromTs16(nearWrap, ((nearWrap - epoch) + 90) and 0xFFFF))
+        // watch clock set back by an hour: the record lies before the last full timestamp, not 17 h ahead
+        assertEquals(last - 3600, Fit.fromTs16(last, (low - 3600) and 0xFFFF))
+    }
+
+    @Test
     fun storedRunningTotalsAreConvertedOnUpgrade() {
         val db = JdbcSql.open(null)
         Schema.migrate(db)

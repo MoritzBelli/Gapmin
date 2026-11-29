@@ -56,6 +56,38 @@ FIT `monitoring` (global 55): 253 timestamp, 26 timestamp_16 (relativ zum letzte
 (sonst untere 5 Bit von Feld 24), 3 cycles (Gehen/Laufen: Schritte), 2 distance (cm), 19 active_calories (kcal),
 31/32 ascent/descent (mm). Typen: 0 generisch, 1 Laufen, 6 Gehen, 8 sitzend.
 
+### Zeitstempel in FIT-Dateien
+
+`timestamp_16` (Feld 26) sind die unteren 16 Bit, relativ zum letzten vollen Zeitstempel (Feld 253) **in FIT-Sekunden**
+(Epoche 31.12.1989, Unix − 631 065 600). Fehler, die schon passiert sind: mit Unix-Sekunden gerechnet (alles um Stunden
+verschoben) und einen Rücksprung der Uhrzeit (GPS-Abgleich) als +18 h gelesen. Differenzen über 0x8000 gelten deshalb als
+Schritt zurück (`Fit.fromTs16`).
+
+## Garmin-Connect-Export: Uhr-Dateien (`core/WatchFiles.kt`)
+
+Für die Zeit vor Gadgetbridge liefert der Garmin-Export nur Tageszusammenfassungen und Schlafsummen (oft ohne
+`sleepLevels`). Die `UploadedFiles_*.zip` enthalten aber dieselben FIT-Dateien wie Gadgetbridges `files/`: Gapmin liest sie
+nach `file_id.type` und schreibt dieselben Tabellen wie der Gadgetbridge-Import. Geprüft gegen Gadgetbridges Werte derselben
+Dateien (alle Tageswerte und beide Nächte gleich, Schritte +15/+36, weil Schritte direkt nach dem Neustart der Uhr mitzählen).
+
+| Datei (type) | Nachricht | Felder |
+|---|---|---|
+| Monitoring (32) | 55 monitoring | 27 Puls, 33/34 Intensitätsminuten moderat/intensiv (Zuwachs), 31/32 Auf-/Abstieg mm (Zuwachs), 3/2/19 Zähler pro Typ |
+| | 227 stress_level | 0 Stress (sint16, < 0 = keine Messung), 1 Zeit (FIT-Zeit), 3 Body Battery |
+| | 297 | 0 Atemfrequenz × 100 |
+| | 211 | 1 Ruhepuls des Tages (0 = Vortag) |
+| | 269 | 0 SpO2 % |
+| Schlaf (49) | 275 | 0 Phase (wie Gadgetbridge), Zeitstempel = Ende der Phase |
+| | 346 | Garmin-Teilwerte: 0 Wach gesamt, 1 Wachzeit, 2 Aufwachphasen-Score, 3 Tief, 4 Dauer, 5 Leicht, 6 Score, 7 Qualität, 8 Erholung, 9 REM, 10 Unruhe, 11 Aufwachphasen, 14 Unterbrechungen, 15 Stress × 100 |
+| | 382 | 1 unruhige Momente |
+| | 521 | 1 Schlafscore, 3 Schlafbeginn, 5 Schlafende (FIT-Zeit) |
+| HRV-Status (68) | 371 | 0 HRV × 128 (ms) |
+| | 370 | 0 Wochenmittel, 1 letzte Nacht, 2 5-min-Max, 3–5 Baseline (alle × 128), 6 Status |
+
+Zähler werden über alle Dateien nach Zeit sortiert und pro Aktivitätstyp verfolgt (`Monitor.increments`). Daten ab dem ersten
+Zeitstempel eines anderen Geräts (Gadgetbridge) werden ausgelassen, damit nichts doppelt zählt. Nächte mit Phasen aus den
+Schlafdateien rechnet `SleepJob.recompute` wie Gadgetbridge-Nächte, die Schlafsummen aus dem JSON gelten nur ohne Phasen.
+
 ## Schlaf
 
 - `GARMIN_SLEEP_STAGE_SAMPLE`: Zeitstempel = **Ende** der Phase (Gadgetbridge: `RangeMap UPPER_BOUND`). Codes: 0 nicht messbar,

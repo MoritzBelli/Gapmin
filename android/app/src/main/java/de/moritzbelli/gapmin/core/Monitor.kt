@@ -14,8 +14,8 @@ object Monitor {
 
     class File(val name: String, val device: String, val time: Long, val bytes: () -> ByteArray)
 
-    /** One monitoring record: timestamp (unix s), local offset of the watch (s), activity type, distance in cm. */
-    data class Rec(val ts: Long, val offsetS: Long, val type: Int, val distanceCm: Long)
+    /** One counter record: timestamp (unix s), local offset of the watch (s), activity type and its running totals of the watch day. */
+    data class Rec(val ts: Long, val offsetS: Long, val type: Int, val steps: Long?, val distanceCm: Long?, val kcal: Long?)
 
     fun records(bytes: ByteArray): List<Rec> {
         val out = ArrayList<Rec>()
@@ -28,11 +28,12 @@ object Monitor {
                 }
                 MONITORING -> {
                     // timestamp_16 (field 26) counts on from the last full timestamp
-                    val t = ts ?: f[26]?.let { t16 -> last + ((t16 - last) and 0xFFFF) } ?: return@scan
+                    val t = ts ?: f[26]?.let { t16 -> Fit.fromTs16(last, t16) } ?: return@scan
                     // activity type: own field, or the low 5 bits of current_activity_type_intensity
                     val type = f[5]?.toInt() ?: f[24]?.toInt()?.and(0x1F) ?: return@scan
-                    val dist = f[2] ?: return@scan // scale 100 → raw value is cm
-                    out.add(Rec(t, offset ?: 0L, type, dist))
+                    // cycles (3): steps for walking/running; distance (2): scale 100, so the raw value is cm
+                    val steps = f[3]; val dist = f[2]; val kcal = f[19]
+                    if (steps != null || dist != null || kcal != null) out.add(Rec(t, offset ?: 0L, type, steps, dist, kcal))
                 }
             }
         }
@@ -40,29 +41,32 @@ object Monitor {
     }
 
     /**
-     * Distance per timestamp (cm) of one device. Files are taken in the given order; records before `fromS` only set the
-     * running totals. A lower total of a type on the same watch day is an older record (files overlap) and adds nothing;
-     * on a new watch day the total starts over. Returns the increments with ts >= fromS.
+     * Increments of one counter (`pick`) per timestamp, records taken in the given order. Records before `fromS` only set the
+     * running totals. A lower total of a type on the same watch day is an older record (files overlap) and adds nothing; on
+     * a new watch day the total starts over. Returns the increments with ts >= fromS.
      */
-    fun distanceIncrements(files: List<ByteArray>, fromS: Long): Map<Long, Long> {
+    fun increments(recs: Iterable<Rec>, fromS: Long, pick: (Rec) -> Long?): Map<Long, Long> {
         data class State(var day: Long, var v: Long)
         val state = HashMap<Int, State>()
         val out = java.util.TreeMap<Long, Long>()
-        for (bytes in files) {
-            for (r in records(bytes)) {
-                val day = Math.floorDiv(r.ts + r.offsetS - 1, 86400L)
-                val s = state[r.type]
-                val inc = when {
-                    // first record of a type: with a day of files before the window read for context, it starts its day
-                    s == null -> r.distanceCm
-                    day > s.day -> r.distanceCm
-                    day < s.day || r.distanceCm < s.v -> continue
-                    else -> r.distanceCm - s.v
-                }
-                if (s == null) state[r.type] = State(day, r.distanceCm) else { s.day = day; s.v = r.distanceCm }
-                if (r.ts >= fromS && inc > 0) out.merge(r.ts, inc, Long::plus)
+        for (r in recs) {
+            val v = pick(r) ?: continue
+            val day = Math.floorDiv(r.ts + r.offsetS - 1, 86400L)
+            val s = state[r.type]
+            val inc = when {
+                // first record of a type: with a day of records before the window read for context, it starts its day
+                s == null -> v
+                day > s.day -> v
+                day < s.day || v < s.v -> continue
+                else -> v - s.v
             }
+            if (s == null) state[r.type] = State(day, v) else { s.day = day; s.v = v }
+            if (r.ts >= fromS && inc > 0) out.merge(r.ts, inc, Long::plus)
         }
         return out
     }
+
+    /** Distance per timestamp (cm) of one device from its monitoring files, taken in the given order. */
+    fun distanceIncrements(files: List<ByteArray>, fromS: Long): Map<Long, Long> =
+        increments(files.asSequence().flatMap { records(it) }.asIterable(), fromS) { it.distanceCm }
 }

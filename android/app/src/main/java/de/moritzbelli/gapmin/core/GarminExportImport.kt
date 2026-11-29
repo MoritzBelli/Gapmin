@@ -142,8 +142,11 @@ class GarminExportImport(private val db: Sql) {
         // ---- tracks (.fit) matched by start time --------------------------
         val derived = HashMap<Int, Derived>()
         val point = db.prepare("INSERT OR REPLACE INTO track_points VALUES (?,?,?,?,?,?,?,?,?)")
+        // the watch's wellness files (monitoring, sleep, HRV status) in the same archives: day curves and hypnograms
+        val watch = WatchFiles(db, GarminExport.DEVICE)
         try {
             fun handleFit(bytes: ByteArray) {
+                if (watch.add(bytes)) return
                 val pts = Tracks.parseFit(bytes)
                 if (pts.isEmpty()) return
                 val t = pts.first().ts
@@ -186,7 +189,7 @@ class GarminExportImport(private val db: Sql) {
                             val ze: ZipEntry = zis.nextEntry ?: break
                             if (ze.isDirectory || !ze.name.endsWith(".fit", true)) continue
                             handleFit(zis.readBytes())
-                            if (++seen % 25 == 0) onProgress(ImportProgress("Strecken lesen ($seen)", 0.05f + 0.6f * minOf(1f, derived.size / maxOf(1f, acts.size.toFloat()))))
+                            if (++seen % 25 == 0) onProgress(ImportProgress("Uhr-Dateien lesen ($seen)", 0.05f + 0.6f * minOf(1f, derived.size / maxOf(1f, acts.size.toFloat()))))
                         }
                     }
                 }
@@ -197,6 +200,8 @@ class GarminExportImport(private val db: Sql) {
             }
         } finally {
             point.close()
+            onProgress(ImportProgress("Tageswerte der Uhr", 0.68f))
+            watch.finish()
         }
 
         // ---- units of the JSON summaries, measured against the .fit tracks ----
@@ -350,8 +355,10 @@ class GarminExportImport(private val db: Sql) {
             },
             GarminExport.DEVICE,
         )
+        // nights with stage data from the watch's sleep files: computed like Gadgetbridge nights (hypnogram, all values)
+        val stageNights = watch.earliestSleepTs?.let { onProgress(ImportProgress("Schlaf berechnen", 0.95f)); SleepJob.recompute(db, it) } ?: 0
         db.exec("INSERT OR REPLACE INTO meta (key, value) VALUES ('last_import', ?)", listOf((System.currentTimeMillis() / 1000).toString()))
         onProgress(ImportProgress("Fertig", 1f))
-        return ImportResult(acts.size, tracks, samples + acts.size, nights, System.currentTimeMillis() - t0)
+        return ImportResult(acts.size, tracks, samples + acts.size + watch.files, maxOf(nights, stageNights), System.currentTimeMillis() - t0)
     }
 }
