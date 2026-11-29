@@ -8,7 +8,7 @@ package de.moritzbelli.gapmin.core
  * durations in seconds unless the column name says otherwise (`*_min`).
  */
 object Schema {
-    const val VERSION = 5
+    const val VERSION = 6
 
     val SQL = """
 CREATE TABLE IF NOT EXISTS meta (
@@ -164,7 +164,7 @@ CREATE TABLE IF NOT EXISTS run_metrics (
         }
         val old = db.one("SELECT value FROM meta WHERE key = 'schema_version'").lng()
         if (old != null && old < 3) upgradeTo3(db)
-        if (old != null && old < 5) upgradeTo4(db) // version 5 drops the plausibility filter: read again as well
+        if (old != null && old < 6) upgradeTo4(db) // versions 5 and 6 changed the counting again: read again as well
         db.exec("INSERT OR REPLACE INTO meta (key, value) VALUES ('schema_version', ?)", listOf(VERSION.toString()))
     }
 

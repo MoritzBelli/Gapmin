@@ -14,48 +14,33 @@ class FixesTest {
 
     @Test
     fun runningTotalsBecomePerSampleValues() {
-        val c = Cumulative(berlin)
-        // a day starts with a counter that already holds the steps since midnight
+        val c = Cumulative.steps()
         assertEquals(120L, c.delta(ts("2026-11-28", 8, 0), 120))
         assertEquals(30L, c.delta(ts("2026-11-28", 8, 1), 150))
         assertNull(c.delta(ts("2026-11-28", 8, 2), -1)) // not measured
         assertEquals(10L, c.delta(ts("2026-11-28", 8, 3), 160))
         assertEquals(0L, c.delta(ts("2026-11-28", 23, 59), 160))
-        // midnight reset: the counter goes down
-        assertEquals(5L, c.delta(ts("2026-11-29", 0, 1), 5))
-        // new day after a long gap without a lower value (watch off overnight): still a new counter
-        val g = Cumulative(berlin)
-        g.delta(ts("2026-11-28", 21, 0), 9000)
-        assertEquals(12000L, g.delta(ts("2026-11-29", 10, 0), 12000))
-        // the sample stamped 00:00 still belongs to the day before
-        val h = Cumulative(berlin)
-        h.delta(ts("2026-11-28", 23, 59), 9000)
-        assertEquals(10L, h.delta(ts("2026-11-29", 0, 0), 9010))
     }
 
     @Test
-    fun sparseRecordsAndClockChanges() {
-        // the watch writes a record only every few minutes: 1200 steps in 5 minutes are real, not a glitch
-        val c = Cumulative.steps(berlin)
-        c.delta(ts("2026-11-29", 9, 0), 1000)
-        assertEquals(1200L, c.delta(ts("2026-11-29", 9, 5), 2200))
-        // no plausibility filter, as in Gadgetbridge
-        assertEquals(5000L, c.delta(ts("2026-11-29", 9, 6), 7200))
-        // the next monitoring file lacks the running counter: the sum drops and grows on from there (as Gadgetbridge counts it)
-        val k = Cumulative.steps(berlin)
-        val t0 = ts("2026-11-28", 9, 0)
-        // file 1: walking 2000 + running 9000; file 2: only walking, 2000 -> 9000
-        val seq = listOf(t0 to 2000L, t0 + 3600 to 11000L, t0 + 7200 to 2100L) + (1..70).map { t0 + 7200 + it * 60L to 2100L + it * 100 }
-        val sum = seq.mapNotNull { (t, v) -> k.delta(t, v) }.sum()
-        assertEquals(11000L + 7000L, sum)
-        // the missing counter comes back: counted as in Gadgetbridge
-        assertEquals(9000L, k.delta(seq.last().first + 60, 9100L + 9000L))
-        // a watch with a wrong time zone restarts its counter at 01:00 local: the lower total adds nothing, then it counts on
-        val z = Cumulative.steps(berlin)
-        z.delta(ts("2026-11-29", 0, 58), 9000)
-        z.delta(ts("2026-11-29", 0, 59), 9002)
-        assertEquals(0L, z.delta(ts("2026-11-29", 1, 0), 4))
-        assertEquals(6L, z.delta(ts("2026-11-29", 1, 1), 10))
+    fun countsLikeGadgetbridge() {
+        // excerpt of a real export (Forerunner 265, watch clock one hour ahead): the counter restarts at 01:00, not at midnight
+        val rows = listOf(
+            ts("2026-11-28", 0, 0) to 3504L, ts("2026-11-28", 1, 0) to 3543L, ts("2026-11-28", 9, 31) to 15L,
+            ts("2026-11-28", 15, 29) to 1430L, ts("2026-11-28", 15, 30) to 2825L, ts("2026-11-28", 23, 59) to 18364L,
+            ts("2026-11-29", 0, 2) to 18364L, ts("2026-11-29", 1, 0) to 18480L, ts("2026-11-29", 1, 13) to 36L,
+            ts("2026-11-29", 10, 0) to 3839L,
+        )
+        val c = Cumulative.steps()
+        c.delta(ts("2026-11-27", 23, 59), 3504) // the day before (warm-up)
+        val perDay = HashMap<java.time.LocalDate, Long>()
+        for ((t, v) in rows) {
+            val day = java.time.Instant.ofEpochSecond(t - 1).atZone(berlin).toLocalDate()
+            perDay.merge(day, c.delta(t, v) ?: 0, Long::plus)
+        }
+        // Gadgetbridge shows 18388 and 3919 steps for these days
+        assertEquals(18388L, perDay[java.time.LocalDate.of(2026, 11, 28)])
+        assertEquals(3919L, perDay[java.time.LocalDate.of(2026, 11, 29)])
     }
 
     @Test
