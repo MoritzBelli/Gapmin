@@ -110,7 +110,7 @@ fun TodayScreen(
     val bins = remember(series, start) { DayBins(series, start) }
     // reading cursor in minutes after midnight, shared by the dial and all charts of the day
     var cursor by remember(date) { mutableStateOf<Float?>(null) }
-    val nowMin = if (date != null && LocalDate.parse(date) == LocalDate.now()) ((System.currentTimeMillis() / 1000 - start) / 60f).coerceIn(0f, 1440f) else null
+    val nowMin = if (date != null && LocalDate.parse(date) == LocalDate.now()) bins.minuteOf(System.currentTimeMillis() / 1000) else null
 
     LazyColumn(
         state = listState,
@@ -290,7 +290,7 @@ private fun SleepToday(n: SleepNight, sameDay: Boolean, onClick: () -> Unit, mod
             Spacer(Modifier.height(G.s3))
         }
         ShareBar(
-            listOf(n.deepMin to G.stageDeep, n.lightMin to G.stageLight, n.remMin to G.stageRem, n.awakeMin to G.stageAwake),
+            listOf(n.deepMin to G.stageDeep, n.lightMin to G.stageLight, n.remMin to G.stageRem, n.wasoMin to G.stageAwake),
             height = 6.dp,
         )
         Spacer(Modifier.height(G.s2))
@@ -299,7 +299,8 @@ private fun SleepToday(n: SleepNight, sameDay: Boolean, onClick: () -> Unit, mod
                 Triple("Tief", Fmt.hm(n.deepMin), G.stageDeep),
                 Triple("Leicht", Fmt.hm(n.lightMin), G.stageLight),
                 Triple("REM", Fmt.hm(n.remMin), G.stageRem),
-                Triple("Wach", Fmt.hm(n.awakeMin), G.stageAwake),
+                // like Garmin: awake time between falling asleep and the last waking (WASO)
+                Triple("Wach", Fmt.hm(n.wasoMin), G.stageAwake),
             ),
         )
     }

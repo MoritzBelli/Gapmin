@@ -116,8 +116,10 @@ class Baseline(val n: Int, val mean: Double, val sd: Double, val log: Boolean) {
 
 const val BASELINE_WINDOW = 28
 
-fun <T> MetricDef<T>.baseline(items: List<T>, i: Int, window: Int = BASELINE_WINDOW): Baseline? {
-    val xs = items.drop(i + 1).take(window).mapNotNull(get).filter { it.isFinite() && (!log || it > 0) }.map { if (log) ln(it) else it }
+/** Baseline from the values of the `window` days before item `i` (items newest first; `dayOf` = epoch day). */
+fun <T> MetricDef<T>.baseline(items: List<T>, i: Int, dayOf: (T) -> Long, window: Int = BASELINE_WINDOW): Baseline? {
+    val ref = items.getOrNull(i)?.let(dayOf) ?: return null
+    val xs = items.drop(i + 1).filter { ref - dayOf(it) in 1..window.toLong() }.mapNotNull(get).filter { it.isFinite() && (!log || it > 0) }.map { if (log) ln(it) else it }
     if (xs.size < 5) return null
     val mu = xs.average()
     return Baseline(xs.size, mu, sqrt(xs.sumOf { (it - mu) * (it - mu) } / (xs.size - 1)), log)
@@ -153,7 +155,7 @@ fun <T> MetricGroup(
 fun <T> MetricRow(def: MetricDef<T>, items: List<T>, selected: Int, dateOf: (T) -> String, dayOf: (T) -> Long, divider: Boolean) {
     val item = items.getOrNull(selected) ?: return
     val v = def.get(item)?.takeIf { it.isFinite() }
-    val base = remember(items, selected, def) { def.baseline(items, selected) }
+    val base = remember(items, selected, def) { def.baseline(items, selected, dayOf) }
     val z = if (v != null && base != null) base.z(v) else null
     val tone = zTone(z, def.better)
     var open by remember(def) { mutableStateOf(false) }
@@ -246,7 +248,7 @@ fun <T> BaselineOverview(
         sections.flatMap { sec ->
             sec.defs.mapIndexed { i, d ->
                 val v = d.get(item)?.takeIf { it.isFinite() }
-                val b = d.baseline(items, selected)
+                val b = d.baseline(items, selected, dayOf)
                 OvRow(d, v, b, if (v != null && b != null) b.z(v) else null, if (i == 0) sec.title else null)
             }
         }
@@ -377,7 +379,11 @@ fun ZBar(z: Double?, color: Color, modifier: Modifier = Modifier) {
 
 @Composable
 internal fun <T> TrendBlock(def: MetricDef<T>, items: List<T>, selected: Int, base: Baseline?, dateOf: (T) -> String, dayOf: (T) -> Long) {
-    val window = remember(items, selected) { items.drop(selected).take(90).reversed() }
+    // the last 90 days up to the selected one (not 90 rows, which can span far more time when days are missing)
+    val window = remember(items, selected) {
+        val ref = items.getOrNull(selected)?.let(dayOf)
+        items.drop(selected).filter { ref != null && ref - dayOf(it) < 90 }.reversed()
+    }
     val vals = remember(window, def) { window.map { def.get(it)?.takeIf { v -> v.isFinite() } } }
     val d = remember(vals) { Stat.desc(vals.filterNotNull()) }
     val reg = remember(window, vals) { Stat.regression(window.zip(vals).mapNotNull { (w, v) -> v?.let { dayOf(w).toDouble() to it } }) }

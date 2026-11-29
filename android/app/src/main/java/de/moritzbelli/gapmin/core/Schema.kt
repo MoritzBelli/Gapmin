@@ -8,7 +8,7 @@ package de.moritzbelli.gapmin.core
  * durations in seconds unless the column name says otherwise (`*_min`).
  */
 object Schema {
-    const val VERSION = 2
+    const val VERSION = 3
 
     val SQL = """
 CREATE TABLE IF NOT EXISTS meta (
@@ -61,7 +61,7 @@ CREATE TABLE IF NOT EXISTS track_points (
   PRIMARY KEY (activity_id, ts)
 ) WITHOUT ROWID;
 
--- All-day minute data (Garmin activity samples)
+-- All-day minute data (Garmin activity samples): steps, distance and calories per sample (not the running totals of Gadgetbridge)
 CREATE TABLE IF NOT EXISTS minute_samples (
   device_id   TEXT    NOT NULL,
   ts          INTEGER NOT NULL,
@@ -75,7 +75,8 @@ CREATE TABLE IF NOT EXISTS minute_samples (
 ) WITHOUT ROWID;
 
 -- Single-value time series: stress, body_battery, spo2, respiration, hrv,
--- resting_hr, sleep_stage, garmin_sleep_score, intensity_moderate, intensity_vigorous
+-- resting_hr, sleep_stage, garmin_sleep_score, intensity_moderate, intensity_vigorous,
+-- sleep_event (0 = sleep start, 1 = sleep end, from the watch)
 CREATE TABLE IF NOT EXISTS metric_samples (
   metric    TEXT    NOT NULL,
   device_id TEXT    NOT NULL,
@@ -161,6 +162,21 @@ CREATE TABLE IF NOT EXISTS run_metrics (
                 .replace(Regex("--[^\n]*"), "").trim()
             if (s.isNotEmpty()) db.exec(s)
         }
+        val old = db.one("SELECT value FROM meta WHERE key = 'schema_version'").lng()
+        if (old != null && old < 3) upgradeTo3(db)
         db.exec("INSERT OR REPLACE INTO meta (key, value) VALUES ('schema_version', ?)", listOf(VERSION.toString()))
+    }
+
+    /**
+     * Version 3 fixes how Gadgetbridge data was read: steps/distance/calories were stored as running totals, and sleep stages
+     * were taken as starting at their timestamp although Garmin stamps the end. The stored raw values are converted in place
+     * and all nights with stage data are computed again; the sleep-start events come with the next import.
+     */
+    private fun upgradeTo3(db: Sql) {
+        Cumulative.convertStoredMinuteSamples(db)
+        db.exec("DELETE FROM sleep_nights WHERE device_id != ?", listOf(GarminExport.DEVICE))
+        db.exec("DELETE FROM meta WHERE key = 'wm:GARMIN_EVENT_SAMPLE'")
+        SleepJob.recompute(db, 0)
+        dedupeActivities(db)
     }
 }

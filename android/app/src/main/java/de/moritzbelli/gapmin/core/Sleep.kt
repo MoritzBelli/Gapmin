@@ -78,16 +78,21 @@ object Sleep {
         return out
     }
 
-    /** Turn change events into contiguous segments; a single gap longer than 90 min is treated as unknown. */
-    fun toSegments(events: List<StageEvent>, maxSegS: Long = 90 * 60): List<Segment> {
+    /**
+     * Stage samples → contiguous segments. Garmin (as stored by Gadgetbridge) stamps a stage sample at the END of the stage:
+     * sample i covers (t[i-1], t[i]] (GarminActivitySampleProvider.overlaySleep, RangeMap UPPER_BOUND). The first sample starts
+     * at the sleep-start event if one is known; without it its interval is unknown. Unmeasurable stages and intervals longer
+     * than `maxSegS` (no samples in between) are left out as unknown, they count neither as sleep nor as awake.
+     */
+    fun toSegments(events: List<StageEvent>, start: Long? = null, maxSegS: Long = 3 * 3600): List<Segment> {
         val segs = ArrayList<Segment>()
-        for (i in 0 until events.size - 1) {
-            val start = events[i].ts
-            val end = min(events[i + 1].ts, start + maxSegS)
-            val stage = if (events[i].stage == Stage.UNMEASURABLE) Stage.AWAKE else events[i].stage
+        for (i in events.indices) {
+            val b = events[i].ts
+            val a = if (i > 0) events[i - 1].ts else start?.takeIf { it < b } ?: continue
+            val stage = events[i].stage
+            if (b - a > maxSegS || stage !in Stage.AWAKE..Stage.REM) continue
             val prev = segs.lastOrNull()
-            if (prev != null && prev.stage == stage && prev.end == start) prev.end = end
-            else if (end > start) segs.add(Segment(start, end, stage))
+            if (prev != null && prev.stage == stage && prev.end == a) prev.end = b else segs.add(Segment(a, b, stage))
         }
         return segs
     }
@@ -96,12 +101,13 @@ object Sleep {
     private fun minutes(s: Long) = s / 60.0
     private fun minutes(s: Double) = s / 60.0
 
-    fun nightMetrics(events: List<StageEvent>): NightMetrics? {
-        val segs = toSegments(events)
+    /** Metrics of one sleep session; `start` is the sleep-start event of the watch (if any). */
+    fun nightMetrics(events: List<StageEvent>, start: Long? = null): NightMetrics? {
+        val segs = toSegments(events, start)
         val sleepSegs = segs.filter { isSleep(it.stage) }
         if (sleepSegs.isEmpty()) return null
-        val bed = events.first().ts
-        val out = events.last().ts
+        val bed = segs.first().start
+        val out = segs.last().end
         val onset = sleepSegs.first().start
         val wake = sleepSegs.last().end
 
@@ -124,7 +130,8 @@ object Sleep {
             }
         }
         val tst = deep + light + rem
-        val tib = max(out - bed, wake - bed)
+        // time in bed without the unknown gaps (no data), so they do not count as lost sleep
+        val tib = tst + awake
         val mid = onset + (wake - onset) / 2.0
         fun share(stage: Int, first: Boolean): Double? {
             var inHalf = 0.0

@@ -262,6 +262,7 @@ class GarminExportImport(private val db: Sql) {
         } finally {
             upsert.close()
         }
+        dedupeActivities(db)
         classifyAllRuns(db)
 
         // ---- daily values --------------------------------------------------

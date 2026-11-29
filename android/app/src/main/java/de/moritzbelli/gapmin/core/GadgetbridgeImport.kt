@@ -1,6 +1,7 @@
 package de.moritzbelli.gapmin.core
 
 import java.io.File
+import java.time.ZoneId
 import java.util.zip.ZipFile
 
 /**
@@ -19,8 +20,10 @@ class GadgetbridgeImport(
     /** Opens a SQLite file read-only. */
     private val openSqlite: (File) -> Sql,
     private val tmpDir: File,
+    private val zone: ZoneId = ZoneId.systemDefault(),
 ) {
     private companion object {
+        const val SLEEP_EVENT = 74L // FIT event "sleep"
         const val MARGIN_S = 2 * 86400L // re-read the last two days so late-synced samples are not missed
         val DB_NAME = Regex("(^|/)(gadgetbridge(\\.db)?|[^/]+\\.(db|sqlite))$", RegexOption.IGNORE_CASE)
         fun norm(s: String) = s.replace("_", "").lowercase()
@@ -176,6 +179,7 @@ class GadgetbridgeImport(
                 upsert.close()
                 point.close()
             }
+            dedupeActivities(db)
             classifyAllRuns(db)
         }
 
@@ -189,22 +193,42 @@ class GadgetbridgeImport(
             if (x != null && valid(x)) metricStmt.run(listOf(name, d, ts, x))
         }
 
-        class Series(val table: String, val cols: List<String>, val write: (String, Long, List<Any?>) -> Unit)
+        /** `prime` sees the rows read only for context (warm-up before the re-read window), `write` the rows to store. */
+        class Series(
+            val table: String,
+            val cols: List<String>,
+            val warmupS: Long = 0,
+            val prime: ((String, Long, List<Any?>) -> Unit)? = null,
+            val write: (String, Long, List<Any?>) -> Unit,
+        )
         val series = ArrayList<Series>()
         val minute = db.prepare("INSERT OR REPLACE INTO minute_samples VALUES (?,?,?,?,?,?,?,?)").also { stmts.add(it) }
+        // steps, distance and active calories are running totals of the day in Gadgetbridge (see Cumulative)
+        val counters = HashMap<String, Array<Cumulative>>()
+        fun counters(d: String) = counters.getOrPut(d) { Array(3) { Cumulative(zone) } }
         series.add(
-            Series("GARMIN_ACTIVITY_SAMPLE", listOf("heartrate", "steps", "rawintensity", "rawkind", "distancecm", "activecalories")) { d, ts, v ->
+            Series(
+                "GARMIN_ACTIVITY_SAMPLE", listOf("heartrate", "steps", "rawintensity", "rawkind", "distancecm", "activecalories"),
+                warmupS = Cumulative.WARMUP_S,
+                prime = { d, ts, v -> val c = counters(d); c[0].delta(ts, v[1].lng()); c[1].delta(ts, v[4].lng()); c[2].delta(ts, v[5].lng()) },
+            ) { d, ts, v ->
                 val h = v[0].lng() ?: 0
-                minute.run(listOf(d, ts, if (h in 1..254) h else null, v[1].lng(), v[2].lng(), v[3].lng(), v[4].lng(), v[5].lng()))
+                val c = counters(d)
+                minute.run(
+                    listOf(
+                        d, ts, if (h in 1..254) h else null, c[0].delta(ts, v[1].lng()), v[2].lng()?.takeIf { it >= 0 }, v[3].lng(),
+                        c[1].delta(ts, v[4].lng()), c[2].delta(ts, v[5].lng()),
+                    ),
+                )
             },
         )
-        series.add(Series("GARMIN_STRESS_SAMPLE", listOf("stress"), metric("stress") { it in 0.0..100.0 }))
-        series.add(Series("GARMIN_BODY_ENERGY_SAMPLE", listOf("energy"), metric("body_battery") { it in 0.0..100.0 }))
-        series.add(Series("GARMIN_SPO2_SAMPLE", listOf("spo2"), metric("spo2") { it > 50 && it <= 100 }))
-        series.add(Series("GARMIN_RESPIRATORY_RATE_SAMPLE", listOf("respiratoryrate"), metric("respiration") { it > 0 && it < 80 }))
-        series.add(Series("GARMIN_HRV_VALUE_SAMPLE", listOf("value"), metric("hrv") { it > 0 && it < 400 }))
-        series.add(Series("GARMIN_HEART_RATE_RESTING_SAMPLE", listOf("heartrate"), metric("resting_hr") { it > 20 && it < 150 }))
-        series.add(Series("GARMIN_SLEEP_STATS_SAMPLE", listOf("sleepscore"), metric("garmin_sleep_score") { it > 0 && it <= 100 }))
+        series.add(Series("GARMIN_STRESS_SAMPLE", listOf("stress"), write = metric("stress") { it in 0.0..100.0 }))
+        series.add(Series("GARMIN_BODY_ENERGY_SAMPLE", listOf("energy"), write = metric("body_battery") { it in 0.0..100.0 }))
+        series.add(Series("GARMIN_SPO2_SAMPLE", listOf("spo2"), write = metric("spo2") { it > 50 && it <= 100 }))
+        series.add(Series("GARMIN_RESPIRATORY_RATE_SAMPLE", listOf("respiratoryrate"), write = metric("respiration") { it > 0 && it < 80 }))
+        series.add(Series("GARMIN_HRV_VALUE_SAMPLE", listOf("value"), write = metric("hrv") { it > 0 && it < 400 }))
+        series.add(Series("GARMIN_HEART_RATE_RESTING_SAMPLE", listOf("heartrate"), write = metric("resting_hr") { it > 20 && it < 150 }))
+        series.add(Series("GARMIN_SLEEP_STATS_SAMPLE", listOf("sleepscore"), write = metric("garmin_sleep_score") { it > 0 && it <= 100 }))
         val stage = metric("sleep_stage")
         series.add(
             Series("GARMIN_SLEEP_STAGE_SAMPLE", listOf("stage")) { d, ts, v ->
@@ -214,6 +238,16 @@ class GadgetbridgeImport(
         )
         val moderate = metric("intensity_moderate")
         val vigorous = metric("intensity_vigorous")
+        // sleep start (type 0) / stop (type 1) events: the stage samples only mark where a stage ends
+        val sleepEvent = metric("sleep_event")
+        series.add(
+            Series("GARMIN_EVENT_SAMPLE", listOf("event", "eventtype")) { d, ts, v ->
+                if (v[0].lng() == SLEEP_EVENT && v[1].lng() in 0L..1L) {
+                    sleepEvent(d, ts, listOf(v[1]))
+                    if (ts < earliestSleepTs) earliestSleepTs = ts
+                }
+            },
+        )
         series.add(Series("GARMIN_INTENSITY_MINUTES_SAMPLE", listOf("moderate", "vigorous")) { d, ts, v -> moderate(d, ts, listOf(v[0])); vigorous(d, ts, listOf(v[1])) })
         val hrvSum = db.prepare("INSERT OR REPLACE INTO hrv_summary VALUES (?,?,?,?,?,?,?,?,?)").also { stmts.add(it) }
         series.add(
@@ -234,12 +268,18 @@ class GadgetbridgeImport(
                 val wm = metaGet(wmKey)?.toLongOrNull() ?: 0L
                 // the watermark is stored in seconds; source units may be seconds or milliseconds
                 val unitMs = (gb.one("SELECT MAX($tsCol) FROM ${s.table}").lng() ?: 0L) > 100_000_000_000L
-                val from = maxOf(0L, wm - MARGIN_S) * (if (unitMs) 1000 else 1)
+                val fromS = maxOf(0L, wm - MARGIN_S)
+                val readS = if (fromS > 0) maxOf(0L, fromS - s.warmupS) else 0L
+                val from = readS * (if (unitMs) 1000 else 1)
                 var maxTs = wm
                 db.transaction {
                     gb.forEach("SELECT $tsCol, ${c["deviceid"] ?: "DEVICE_ID"}, ${cols.joinToString(", ")} FROM ${s.table} WHERE $tsCol >= ? ORDER BY $tsCol", listOf(from)) { r ->
                         val raw = r[0].lng() ?: return@forEach
                         val ts = if (unitMs) raw / 1000 else raw
+                        if (ts < fromS) {
+                            s.prime?.invoke(dev(r[1]), ts, r.drop(2))
+                            return@forEach
+                        }
                         s.write(dev(r[1]), ts, r.drop(2))
                         if (ts > maxTs) maxTs = ts
                         samples++
@@ -271,7 +311,7 @@ class GadgetbridgeImport(
 
         // ---- derived data --------------------------------------------------
         onProgress(ImportProgress("Schlaf auswerten", 0.88f))
-        val nights = if (earliestSleepTs < Long.MAX_VALUE) SleepJob.recompute(db, earliestSleepTs) else 0
+        val nights = if (earliestSleepTs < Long.MAX_VALUE) SleepJob.recompute(db, earliestSleepTs, zone) else 0
         metaSet("last_import", System.currentTimeMillis() / 1000)
         onProgress(ImportProgress("Fertig", 1f))
         return ImportResult(activities, tracks, samples, nights, System.currentTimeMillis() - t0)
@@ -289,8 +329,31 @@ class GadgetbridgeImport(
     }
 }
 
+/**
+ * The same session can come from the Garmin Connect export and from Gadgetbridge (different ids). The export copy is removed
+ * when Gadgetbridge has an activity of the same kind starting within [DUPLICATE_S]. Returns the number removed.
+ */
+const val DUPLICATE_S = 120L
+
+fun dedupeActivities(db: Sql): Int {
+    val runs = Runs.RUN_SPORTS.joinToString(",") { "'$it'" }
+    val dup = """SELECT e.id FROM activities e WHERE e.device_id = ? AND EXISTS (
+        SELECT 1 FROM activities g WHERE g.device_id != ? AND ABS(g.start_ts - e.start_ts) <= $DUPLICATE_S
+          AND (g.sport = e.sport OR (g.sport IN ($runs) AND e.sport IN ($runs))))"""
+    val ids = db.query(dup, listOf(GarminExport.DEVICE, GarminExport.DEVICE)).mapNotNull { it[0].str() }
+    if (ids.isEmpty()) return 0
+    db.transaction {
+        for (id in ids) {
+            db.exec("DELETE FROM track_points WHERE activity_id = ?", listOf(id))
+            db.exec("DELETE FROM run_metrics WHERE activity_id = ?", listOf(id))
+            db.exec("DELETE FROM activities WHERE id = ?", listOf(id))
+        }
+    }
+    return ids.size
+}
+
 fun classifyAllRuns(db: Sql) {
-    val hrMax = db.one("SELECT MAX(max_hr) FROM activities").num()
+    val hrMax = Runs.robustMaxHr(db.query("SELECT max_hr FROM activities WHERE max_hr IS NOT NULL").mapNotNull { it[0].num() })
     val rows = db.query("SELECT id, sport, distance_m, duration_s, avg_hr, pace_cv, start_ts, name FROM activities")
     val st = db.prepare("UPDATE activities SET category = ?, name = ? WHERE id = ?")
     try {

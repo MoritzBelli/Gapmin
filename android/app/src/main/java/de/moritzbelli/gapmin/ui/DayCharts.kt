@@ -37,6 +37,10 @@ import de.moritzbelli.gapmin.core.DaySeries
 import de.moritzbelli.gapmin.core.Fmt
 import de.moritzbelli.gapmin.core.HealthDay
 import de.moritzbelli.gapmin.core.Sample
+import java.time.Instant
+import java.time.LocalDate
+import java.time.LocalTime
+import java.time.ZoneId
 
 /** Steps per day at which the mortality benefit levels off for adults under 60 (Paluch 2022, Lancet Public Health). */
 internal const val STEP_GOAL = 8000.0
@@ -45,12 +49,36 @@ internal const val STEP_GOAL = 8000.0
  * The day's intraday samples binned once for the dial and the single charts: 144 bins of 10 minutes
  * (heart rate mean/min/max, stress mean, steps sum) plus hourly steps.
  */
-internal class DayBins(series: DaySeries?, val start: Long) {
-    val hr: Array<Double?> = bins(series?.hr, start) { it.average() }
-    val hrMin: Array<Double?> = bins(series?.hr, start) { it.min() }
-    val hrMax: Array<Double?> = bins(series?.hr, start) { it.max() }
-    val stress: Array<Double?> = bins(series?.stress, start) { it.average() }
-    val steps: Array<Double?> = bins(series?.steps, start) { it.sum() }
+/**
+ * The day's samples in 144 ten-minute bins of the local wall clock. On the two days with a clock change the clock decides,
+ * not the elapsed time: the repeated hour in October falls into the same bins, the skipped hour in March stays empty.
+ */
+internal class DayBins(series: DaySeries?, val start: Long, val zone: ZoneId = ZoneId.systemDefault()) {
+    private val date: LocalDate = Instant.ofEpochSecond(start).atZone(zone).toLocalDate()
+
+    /** Minute of the local day (0–1440) of a timestamp. */
+    fun minuteOf(ts: Long): Float {
+        val z = Instant.ofEpochSecond(ts).atZone(zone)
+        val d = z.toLocalDate()
+        return when {
+            d.isBefore(date) -> 0f
+            d.isAfter(date) -> 1440f
+            else -> z.hour * 60 + z.minute + z.second / 60f
+        }
+    }
+
+    /** Timestamp of a minute of the local day. */
+    fun tsAt(min: Float): Long {
+        val m = min.toInt().coerceIn(0, 1440)
+        if (m >= 1440) return date.plusDays(1).atStartOfDay(zone).toEpochSecond()
+        return date.atTime(LocalTime.of(m / 60, m % 60)).atZone(zone).toEpochSecond() + ((min - m) * 60).toLong()
+    }
+
+    val hr: Array<Double?> = bins(series?.hr, ::minuteOf) { it.average() }
+    val hrMin: Array<Double?> = bins(series?.hr, ::minuteOf) { it.min() }
+    val hrMax: Array<Double?> = bins(series?.hr, ::minuteOf) { it.max() }
+    val stress: Array<Double?> = bins(series?.stress, ::minuteOf) { it.average() }
+    val steps: Array<Double?> = bins(series?.steps, ::minuteOf) { it.sum() }
     val stepsHour: DoubleArray = DoubleArray(24) { h -> (0 until 6).sumOf { steps[h * 6 + it] ?: 0.0 } }
     val bb: List<Sample> = series?.bb ?: emptyList()
     val hasSteps = series?.steps?.isNotEmpty() == true
@@ -65,10 +93,10 @@ internal class DayBins(series: DaySeries?, val start: Long) {
     fun at(xs: Array<Double?>, min: Float): Double? = xs.getOrNull((min / 10f).toInt().coerceIn(0, 143))
 
     companion object {
-        private fun bins(xs: List<Sample>?, start: Long, agg: (List<Double>) -> Double): Array<Double?> {
+        private fun bins(xs: List<Sample>?, minute: (Long) -> Float, agg: (List<Double>) -> Double): Array<Double?> {
             val acc = Array(144) { ArrayList<Double>(0) }
             if (xs != null) for (s in xs) {
-                val i = ((s.ts - start) / 600).toInt()
+                val i = (minute(s.ts) / 10f).toInt()
                 if (i in 0 until 144) acc[i].add(s.value)
             }
             return Array(144) { if (acc[it].isEmpty()) null else agg(acc[it]) }
@@ -292,7 +320,7 @@ private fun BatteryCard(d: HealthDay, b: DayBins, cursor: Float?, onCursor: (Flo
         CardHead("Body Battery", d.bbMax?.let { "max ${Fmt.num(it)}" }, info = BB_INFO)
         val c = cursor
         val text = if (c != null) {
-            val t = b.start + (c * 60).toLong()
+            val t = b.tsAt(c)
             "${clock(c)}  ·  " + (b.bb.minByOrNull { kotlin.math.abs(it.ts - t) }?.takeIf { kotlin.math.abs(it.ts - t) <= 20 * 60 }?.let { Fmt.num(it.value) } ?: "keine Messung")
         } else "Min ${Fmt.num(d.bbMin)}  ·  geladen +${Fmt.num(d.bbCharged)}  ·  verbraucht −${Fmt.num(d.bbDrained)}"
         Readout(text, c != null)
@@ -311,7 +339,7 @@ private fun BatteryCard(d: HealthDay, b: DayBins, cursor: Float?, onCursor: (Flo
                 glowLine(l, G.battery, 1.6.dp.toPx())
             }
             for (s in b.bb) {
-                val m = (s.ts - b.start) / 60f
+                val m = b.minuteOf(s.ts)
                 if (m < 0 || m > 1440f || m > limit) continue
                 val px = x(m)
                 val py = y(s.value)

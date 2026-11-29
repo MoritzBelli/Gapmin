@@ -65,8 +65,9 @@ private fun monthText(epochDay: Long) = monthYear.format(LocalDate.ofEpochDay(ep
 /** Bucket key and bucket centre (epoch day) of a day: calendar weeks or calendar months. */
 private fun bucketOf(day: Long, monthly: Boolean): Pair<Long, Double> {
     if (!monthly) {
-        val w = Math.floorDiv(day, 7L)
-        return w to w * 7 + 3.0
+        // ISO weeks, Monday to Sunday: epoch day 0 (1 Jan 1970) was a Thursday
+        val w = Math.floorDiv(day + 3, 7L)
+        return w to w * 7.0
     }
     val d = LocalDate.ofEpochDay(day)
     return (d.year * 12L + d.monthValue) to (d.withDayOfMonth(1).toEpochDay() + (d.lengthOfMonth() - 1) / 2.0)

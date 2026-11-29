@@ -1,5 +1,6 @@
 package de.moritzbelli.gapmin.core
 
+import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
 import kotlin.math.abs
@@ -38,20 +39,42 @@ data class DaySeries(
 )
 
 object Health {
-    private const val LOCAL_DAY = "date(ts, 'unixepoch', 'localtime')"
+    /**
+     * SQL expression for the local calendar day of `ts`, with the UTC offsets of [zone] written in as constants. SQLite's own
+     * 'localtime' depends on the native time zone setup of the bundled library; this way every day boundary in the app comes
+     * from the same java.time rules as the charts and the sleep nights.
+     */
+    fun localDaySql(zone: ZoneId, from: Long, to: Long): String {
+        val rules = zone.rules
+        val parts = StringBuilder("CASE")
+        var t = from
+        var tr = rules.nextTransition(Instant.ofEpochSecond(from - 1))
+        while (tr != null && tr.instant.epochSecond <= to) {
+            val at = tr.instant.epochSecond
+            parts.append(" WHEN ts < ").append(at).append(" THEN ").append(rules.getOffset(Instant.ofEpochSecond(t)).totalSeconds)
+            t = at
+            tr = rules.nextTransition(tr.instant)
+        }
+        val last = rules.getOffset(Instant.ofEpochSecond(t)).totalSeconds
+        if (parts.length == 4) return "date(ts + $last, 'unixepoch')" // no transition in range (fixed offset)
+        parts.append(" ELSE ").append(last).append(" END")
+        return "date(ts + ($parts), 'unixepoch')"
+    }
 
     private class Acc {
         val v = HashMap<String, Double?>()
     }
 
     /** One row per day with any data, newest first. */
-    fun listDays(db: Sql, days: Int = 3650): List<HealthDay> {
-        val from = System.currentTimeMillis() / 1000 - days * 86400L
+    fun listDays(db: Sql, days: Int = 3650, zone: ZoneId = ZoneId.systemDefault()): List<HealthDay> {
+        val now = System.currentTimeMillis() / 1000
+        val from = now - days * 86400L
+        val localDay = localDaySql(zone, from, now + 86400)
         val acc = java.util.TreeMap<String, Acc>(reverseOrder())
         fun put(d: String, k: String, x: Double?) { acc.getOrPut(d) { Acc() }.v[k] = x }
 
         db.forEach(
-            """SELECT $LOCAL_DAY d, AVG(hr), MIN(hr), MAX(hr), COUNT(hr),
+            """SELECT $localDay d, AVG(hr), MIN(hr), MAX(hr), COUNT(hr),
                       SUM(CASE WHEN steps BETWEEN 0 AND 400 THEN steps END), SUM(CASE WHEN active_kcal BETWEEN 0 AND 100 THEN active_kcal END)
                FROM minute_samples WHERE ts >= ? GROUP BY d""",
             listOf(from),
@@ -62,10 +85,10 @@ object Health {
         }
 
         db.forEach(
-            """SELECT metric, $LOCAL_DAY d, AVG(value), MIN(value), MAX(value), COUNT(*), SUM(value),
+            """SELECT metric, $localDay d, AVG(value), MIN(value), MAX(value), COUNT(*), SUM(value),
                       SUM(value <= 25), SUM(value > 25 AND value <= 50), SUM(value > 50 AND value <= 75), SUM(value > 75)
                FROM metric_samples
-               WHERE ts >= ? AND metric IN ('stress', 'spo2', 'respiration', 'resting_hr', 'intensity_moderate', 'intensity_vigorous')
+               WHERE ts >= ? AND metric IN ('stress', 'spo2', 'respiration', 'intensity_moderate', 'intensity_vigorous')
                GROUP BY metric, d""",
             listOf(from),
         ) { r ->
@@ -81,17 +104,22 @@ object Health {
                 }
                 "spo2" -> { put(d, "spo2Avg", avg); put(d, "spo2Min", mn) }
                 "respiration" -> { put(d, "respAvg", avg); put(d, "respMin", mn); put(d, "respMax", mx) }
-                "resting_hr" -> put(d, "rhr", avg)
                 "intensity_moderate" -> put(d, "imMod", sum)
                 "intensity_vigorous" -> put(d, "imVig", sum)
             }
+        }
+
+        // Resting HR: the watch updates the day's value during the day, the last one is the day's resting HR
+        db.forEach("SELECT $localDay d, value FROM metric_samples WHERE metric = 'resting_hr' AND ts >= ? ORDER BY ts", listOf(from)) { r ->
+            val d = r[0].str() ?: return@forEach
+            put(d, "rhr", r[1].num())
         }
 
         // Body Battery: charged / drained = sum of positive / negative steps within the day
         var lastDay: String? = null
         var last: Double? = null
         db.forEach(
-            "SELECT $LOCAL_DAY d, value FROM metric_samples WHERE metric = 'body_battery' AND ts >= ? ORDER BY ts",
+            "SELECT $localDay d, value FROM metric_samples WHERE metric = 'body_battery' AND ts >= ? ORDER BY ts",
             listOf(from),
         ) { r ->
             val d = r[0].str() ?: return@forEach
@@ -110,7 +138,7 @@ object Health {
         }
 
         db.forEach(
-            """SELECT $LOCAL_DAY d, last_night_avg, weekly_avg, baseline_balanced_lower, baseline_balanced_upper, status
+            """SELECT $localDay d, last_night_avg, weekly_avg, baseline_balanced_lower, baseline_balanced_upper, status
                FROM hrv_summary WHERE ts >= ? ORDER BY ts""",
             listOf(from),
         ) { r ->
@@ -120,7 +148,7 @@ object Health {
         }
 
         // Daily records of a Garmin Connect data export fill what has no samples (steps, stress, Body Battery, ...)
-        val fromDate = java.time.LocalDate.now().minusDays(days.toLong()).toString()
+        val fromDate = java.time.LocalDate.now(zone).minusDays(days.toLong()).toString()
         db.forEach("SELECT date, data FROM daily_summary WHERE kind = 'garmin_uds' AND date >= ?", listOf(fromDate)) { r ->
             val d = r[0].str() ?: return@forEach
             val j = Json.parse(r[1].str()).asMap() ?: return@forEach
@@ -223,7 +251,7 @@ object Stat {
         return sxy / sxx to sxy / sqrt(sxx * syy)
     }
 
-    /** OLS trend with standard error of the slope (per x unit). Needs at least 8 points. */
+    /** OLS trend with standard error of the slope (per x unit), corrected for lag-1 autocorrelation. Needs at least 8 points. */
     data class Trend(val n: Int, val slope: Double, val r: Double, val se: Double)
 
     fun trend(pts: List<Pair<Double, Double>>): Trend? {
@@ -235,7 +263,16 @@ object Stat {
         if (sxx == 0.0 || syy == 0.0) return null
         val slope = sxy / sxx
         val resid = maxOf(0.0, syy - slope * sxy) / (pts.size - 2)
-        return Trend(pts.size, slope, sxy / sqrt(sxx * syy), sqrt(resid / sxx))
+        // daily values are autocorrelated, which makes the plain OLS error too small: widen it by the effective sample size
+        // n_eff = n (1 − r1) / (1 + r1) from the lag-1 autocorrelation of the residuals (in x order)
+        val e = pts.sortedBy { it.first }.map { (x, y) -> y - (my + slope * (x - mx)) }
+        val ee = e.sumOf { it * it }
+        val r1 = if (ee > 0) (1 until e.size).sumOf { e[it] * e[it - 1] } / ee else 0.0
+        val inflate = if (r1 > 0) {
+            val nEff = pts.size * (1 - r1) / (1 + r1)
+            sqrt((pts.size - 2) / maxOf(nEff - 2, 1.0))
+        } else 1.0
+        return Trend(pts.size, slope, sxy / sqrt(sxx * syy), sqrt(resid / sxx) * inflate)
     }
 
     /** Cohen's d with pooled SD (a − b). */

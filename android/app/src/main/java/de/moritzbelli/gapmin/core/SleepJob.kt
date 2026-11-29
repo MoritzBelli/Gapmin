@@ -1,6 +1,7 @@
 package de.moritzbelli.gapmin.core
 
 import java.time.Instant
+import java.time.LocalDate
 import java.time.ZoneId
 import kotlin.math.abs
 import kotlin.math.ln
@@ -11,6 +12,11 @@ import kotlin.math.sqrt
 object SleepJob {
     private const val MIN_NIGHT_S = 3 * 3600L
     private const val BASELINE_NIGHTS = 28
+    /** Personal baselines use the nights of the last 28 days, the regularity the nights of the last 7 days. */
+    private const val BASELINE_DAYS = 28L
+    private const val REGULARITY_DAYS = 7L
+    /** A sleep-start event at most this long before the first stage sample opens the night. */
+    private const val START_EVENT_MAX_S = 3 * 3600L
 
     data class Clock(val date: String, val minutes: Double)
 
@@ -30,10 +36,18 @@ object SleepJob {
     /** Recompute all nights whose events start at or after `fromTs` (minus a day of context). Returns count. */
     fun recompute(db: Sql, fromTs: Long = 0, zone: ZoneId = ZoneId.systemDefault()): Int {
         val start = fromTs - 36 * 3600
-        val events = db.query("SELECT ts, value FROM metric_samples WHERE metric = 'sleep_stage' AND ts >= ? ORDER BY ts", listOf(start))
-            .map { StageEvent(it[0].lng()!!, it[1].num()!!.toInt()) }
-        val device = db.one("SELECT device_id FROM metric_samples WHERE metric = 'sleep_stage' LIMIT 1").str() ?: ""
-        val sessions = Sleep.splitSessions(events).filter { it.last().ts - it.first().ts >= MIN_NIGHT_S }
+        // one stream per device, so two watches never mix into one night
+        val byDevice = db.query("SELECT device_id, ts, value FROM metric_samples WHERE metric = 'sleep_stage' AND ts >= ? ORDER BY ts", listOf(start))
+            .groupBy({ it[0].str() ?: "" }, { StageEvent(it[1].lng()!!, it[2].num()!!.toInt()) })
+        val starts = db.query("SELECT device_id, ts FROM metric_samples WHERE metric = 'sleep_event' AND value = 0 AND ts >= ? ORDER BY ts", listOf(start - START_EVENT_MAX_S))
+            .groupBy({ it[0].str() ?: "" }, { it[1].lng()!! })
+        val sessions = byDevice.flatMap { (device, events) ->
+            val st = starts[device].orEmpty()
+            Sleep.splitSessions(events).filter { it.last().ts - it.first().ts >= MIN_NIGHT_S }.map { ev ->
+                val first = ev.first().ts
+                Triple(device, ev, st.lastOrNull { it <= first && first - it <= START_EVENT_MAX_S })
+            }
+        }.sortedBy { it.second.first().ts }
 
         val upsert = db.prepare(
             """INSERT OR REPLACE INTO sleep_nights (
@@ -46,8 +60,8 @@ object SleepJob {
         var count = 0
         try {
             db.transaction {
-                for (ev in sessions) {
-                    val m = Sleep.nightMetrics(ev) ?: continue
+                for ((device, ev, sleepStart) in sessions) {
+                    val m = Sleep.nightMetrics(ev, sleepStart) ?: continue
                     if (m.tstMin < 120) continue
                     val night = localClock(m.wake, zone).date
 
@@ -65,10 +79,7 @@ object SleepJob {
                     )
 
                     // Personal baselines from the previous nights (computed earlier in this loop or in past imports)
-                    val prev = db.query(
-                        "SELECT hrv_avg, hr_avg, resp_avg, onset_ts, wake_ts FROM sleep_nights WHERE night < ? ORDER BY night DESC LIMIT $BASELINE_NIGHTS",
-                        listOf(night),
-                    )
+                    val prev = previousNights(db, night)
                     val lnHrv = prev.mapNotNull { it[0].num() }.filter { it > 0 }.map { ln(it) }
                     fun stat(xs: List<Double>): Pair<Double?, Double?> {
                         if (xs.isEmpty()) return null to null
@@ -83,7 +94,7 @@ object SleepJob {
                         respMean = stat(prev.mapNotNull { it[2].num() }).first,
                     )
 
-                    val last6 = prev.take(6)
+                    val last6 = recent(prev, night)
                     val onsets = (listOf(m.onset) + last6.mapNotNull { it[3].lng() }).map { localClock(it, zone).minutes }
                     val wakes = (listOf(m.wake) + last6.mapNotNull { it[4].lng() }).map { localClock(it, zone).minutes }
                     val so = Sleep.clockSpread(onsets)
@@ -133,6 +144,19 @@ object SleepJob {
             upsert.close()
         }
         return count
+    }
+
+    /** Nights of the [BASELINE_DAYS] days before `night` (newest first): hrv, hr, resp, onset, wake, night. */
+    private fun previousNights(db: Sql, night: String): List<Array<Any?>> =
+        db.query(
+            "SELECT hrv_avg, hr_avg, resp_avg, onset_ts, wake_ts, night FROM sleep_nights WHERE night < ? AND night >= ? ORDER BY night DESC LIMIT $BASELINE_NIGHTS",
+            listOf(night, LocalDate.parse(night).minusDays(BASELINE_DAYS).toString()),
+        )
+
+    /** The previous nights within [REGULARITY_DAYS] days, at most six (one week with the night itself). */
+    private fun recent(prev: List<Array<Any?>>, night: String): List<Array<Any?>> {
+        val from = LocalDate.parse(night).minusDays(REGULARITY_DAYS).toString()
+        return prev.filter { (it[5].str() ?: "") > from }.take(6)
     }
 
     private fun hypnogramOf(segs: List<Segment>, bed: Long): List<List<Long>> =
@@ -260,10 +284,7 @@ object SleepJob {
                         respAvg = x.resp, respMin = x.respMin, respMax = x.respMax,
                         spo2Avg = null, spo2Min = null, spo2Below90 = null, bbGain = null,
                     )
-                    val prev = db.query(
-                        "SELECT hrv_avg, hr_avg, resp_avg, onset_ts, wake_ts FROM sleep_nights WHERE night < ? ORDER BY night DESC LIMIT $BASELINE_NIGHTS",
-                        listOf(x.night),
-                    )
+                    val prev = previousNights(db, x.night)
                     fun stat(xs: List<Double>): Pair<Double?, Double?> {
                         if (xs.isEmpty()) return null to null
                         val mu = xs.average()
@@ -275,8 +296,9 @@ object SleepJob {
                         nights = lnHrv.size, lnHrvMean = hrv.first, lnHrvSd = hrv.second,
                         hrMean = stat(prev.mapNotNull { it[1].num() }).first, respMean = stat(prev.mapNotNull { it[2].num() }).first,
                     )
-                    val onsets = (listOf(m.onset) + prev.take(6).mapNotNull { it[3].lng() }).map { localClock(it, zone).minutes }
-                    val wakes = (listOf(m.wake) + prev.take(6).mapNotNull { it[4].lng() }).map { localClock(it, zone).minutes }
+                    val last6 = recent(prev, x.night)
+                    val onsets = (listOf(m.onset) + last6.mapNotNull { it[3].lng() }).map { localClock(it, zone).minutes }
+                    val wakes = (listOf(m.wake) + last6.mapNotNull { it[4].lng() }).map { localClock(it, zone).minutes }
                     val so = Sleep.clockSpread(onsets)
                     val sw = Sleep.clockSpread(wakes)
                     val spread = if (so != null && sw != null) (so + sw) / 2 else null

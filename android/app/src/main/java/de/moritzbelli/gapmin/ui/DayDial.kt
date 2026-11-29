@@ -85,7 +85,6 @@ internal fun DayDial(
     onCursor: (Float?) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val start = b.start
     val hrLo = remember(b) { b.hr.filterNotNull().minOrNull() ?: 40.0 }
     val hrHi = remember(b) { b.hr.filterNotNull().maxOrNull() ?: 160.0 }
     val stepHi = remember(b) { (b.steps.filterNotNull().maxOrNull() ?: 0.0).coerceAtLeast(50.0) }
@@ -98,12 +97,12 @@ internal fun DayDial(
     val set by rememberUpdatedState(onCursor)
     val haptic = LocalHapticFeedback.current
     val measurer = rememberTextMeasurer()
-    val nowMin = if (isToday) ((System.currentTimeMillis() / 1000 - start) / 60f).coerceIn(0f, 1440f) else null
+    val nowMin = if (isToday) b.minuteOf(System.currentTimeMillis() / 1000) else null
 
     // values shown in the centre while reading
     val centre = remember(cursor, b) {
         val m = cursor ?: 1440f
-        val t = start + (m * 60).toLong().coerceAtMost(86399)
+        val t = b.tsAt(m).coerceAtMost(b.tsAt(1440f) - 1)
         DialReadout(
             t = t,
             bb = if (cursor == null) b.bb.maxOfOrNull { it.value } else nearest(b.bb, t, 20 * 60)?.value,
@@ -217,7 +216,7 @@ internal fun DayDial(
                     stretch.clear()
                 }
                 for (s in b.bb) {
-                    val m = (s.ts - start) / 60f
+                    val m = b.minuteOf(s.ts)
                     if (m < 0 || m > 1440f || m > limit) continue
                     val p = pt(m, r0 + band * (s.value / 100f).toFloat())
                     if (!started || (prev != null && s.ts - prev > 3600)) {

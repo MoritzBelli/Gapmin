@@ -7,6 +7,8 @@ The ZIP mirrors Gadgetbridge's "Export ZIP":
 
 Contents: ~60 runs plus ~150 days of all-day health data (minute HR/steps, stress,
 Body Battery, SpO2, respiration, HRV, sleep stages, sleep score, resting HR, HRV status).
+Stored the way Gadgetbridge stores real Garmin data: steps/distance/calories as running totals of the day,
+sleep stage samples stamped at the end of each stage, sleep start/stop as events.
 
 Usage:
     python3 scripts/make_demo_export.py [--days 150] [--seed 42] [--out web/public/demo/gadgetbridge-demo.zip]
@@ -56,6 +58,7 @@ TIME_TABLES = {
     "GARMIN_HEART_RATE_RESTING_SAMPLE": "HEART_RATE INTEGER NOT NULL",
     "GARMIN_SLEEP_STATS_SAMPLE": "SLEEP_SCORE INTEGER NOT NULL",
     "GARMIN_INTENSITY_MINUTES_SAMPLE": "MODERATE INTEGER, VIGOROUS INTEGER",
+    "GARMIN_EVENT_SAMPLE": "EVENT INTEGER NOT NULL, EVENT_TYPE INTEGER, DATA INTEGER",
     "GARMIN_HRV_SUMMARY_SAMPLE": (
         "WEEKLY_AVERAGE INTEGER, LAST_NIGHT_AVERAGE INTEGER, LAST_NIGHT5_MIN_HIGH INTEGER, "
         "BASELINE_LOW_UPPER INTEGER, BASELINE_BALANCED_LOWER INTEGER, BASELINE_BALANCED_UPPER INTEGER, STATUS_NUM INTEGER"
@@ -63,6 +66,7 @@ TIME_TABLES = {
 }
 # Garmin FIT sleep levels as stored by Gadgetbridge: 1 awake, 2 light, 3 deep, 4 REM
 AWAKE, LIGHT, DEEP, REM = 1, 2, 3, 4
+SLEEP_EVENT = 74  # FIT event "sleep", event type 0 = start, 1 = stop
 
 
 def ms(dt: datetime) -> int:
@@ -176,7 +180,14 @@ def build(days: int, seed: int, out: Path) -> None:
         if rng.random() < 0.08:  # occasional short night
             bed += timedelta(hours=rng.uniform(1, 2))
         events = sleep_night(rng, bed, wake, quality)
-        db.executemany("INSERT OR IGNORE INTO GARMIN_SLEEP_STAGE_SAMPLE VALUES (?,1,1,?)", [(ms(t), s) for t, s in events])
+        # Like the watch: each stage sample carries the time the stage ENDS (Gadgetbridge reads them as upper bounds),
+        # the night is opened and closed by sleep start/stop events.
+        stage_rows = [(ms(events[i + 1][0]), events[i][1]) for i in range(len(events) - 1) if events[i + 1][0] > events[i][0]]
+        db.executemany("INSERT OR IGNORE INTO GARMIN_SLEEP_STAGE_SAMPLE VALUES (?,1,1,?)", stage_rows)
+        db.executemany(
+            "INSERT OR IGNORE INTO GARMIN_EVENT_SAMPLE VALUES (?,1,1,?,?,NULL)",
+            [(ms(events[0][0]), SLEEP_EVENT, 0), (ms(wake), SLEEP_EVENT, 1)],
+        )
         sleep_h = (wake - bed).total_seconds() / 3600
         score = int(max(35, min(98, 45 + quality * 40 + (sleep_h - 6.5) * 6 + rng.gauss(0, 4))))
         db.execute("INSERT INTO GARMIN_SLEEP_STATS_SAMPLE VALUES (?,1,1,?)", (ms(wake), score))
@@ -204,6 +215,8 @@ def build(days: int, seed: int, out: Path) -> None:
         windows = [(p[0].time, p[-1].time, m) for m, p in runs_today]
         samples, stress_rows, bb_rows, resp_rows, spo2_rows = [], [], [], [], []
         moderate = vigorous = 0
+        # Gadgetbridge stores steps, distance and active calories as running totals since midnight (FitImporter)
+        tot_steps = tot_dist = tot_kcal = 0
         for minute in range(24 * 60):
             ts = day0 + timedelta(minutes=minute)
             asleep = ts < wake
@@ -229,7 +242,10 @@ def build(days: int, seed: int, out: Path) -> None:
                 dist, kcal = int(steps * 72), 1 if steps > 40 else 0
                 if steps > 100:
                     moderate += 1
-            samples.append((int(ts.timestamp()), intensity, steps, kind, max(35, hr), dist, kcal))
+            tot_steps += steps
+            tot_dist += dist
+            tot_kcal += kcal
+            samples.append((int(ts.timestamp()), intensity, tot_steps, kind, max(35, hr), tot_dist, tot_kcal))
 
             if minute % 3 == 0:
                 if asleep:

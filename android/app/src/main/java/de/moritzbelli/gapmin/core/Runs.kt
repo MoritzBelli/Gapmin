@@ -27,8 +27,21 @@ object Runs {
 
     fun sportOf(kind: Long?): String = KINDS[kind] ?: "other"
 
-    private val RUN_SPORTS = setOf("running", "trail_running", "treadmill", "indoor_running", "indoor_track", "cross_country_running")
+    val RUN_SPORTS = setOf("running", "trail_running", "treadmill", "indoor_running", "indoor_track", "cross_country_running")
     fun isRun(sport: String?) = sport in RUN_SPORTS
+
+    /**
+     * Highest plausible maximum heart rate: values outside 120–230 are ignored, and a single optical spike more than 8 bpm
+     * above the next highest value is dropped.
+     */
+    fun robustMaxHr(values: List<Double>): Double? {
+        val m = values.filter { it in 120.0..230.0 }.sortedDescending()
+        return when {
+            m.isEmpty() -> null
+            m.size >= 2 && m[0] - m[1] > 8 -> m[1]
+            else -> m[0]
+        }
+    }
 
     /**
      * Heuristic, relative to the athlete's own runs:

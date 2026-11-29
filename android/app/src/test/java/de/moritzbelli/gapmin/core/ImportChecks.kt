@@ -74,11 +74,19 @@ object ImportChecks {
         log("runs ${runs.size}, first ${runs.first().name} ${Fmt.km(runs.first().distanceM)} km ${Fmt.pace(runs.first().paceSPerKm)} /km, preview ${runs.first().preview.size}")
         expect(Repo.track(db, runs.first().id).size > 100, "track points")
 
+        // steps per minute: the demo stores running totals like Gadgetbridge, the app keeps per-minute values
+        expect(db.one("SELECT MAX(steps) FROM minute_samples").lng()!! < 1000, "steps are per minute")
+        expect(d0.steps!! > 3000, "steps of a day ${d0.steps}")
+
         val before = db.one("SELECT (SELECT COUNT(*) FROM metric_samples) + (SELECT COUNT(*) FROM activities)").lng()
+        val stepsBefore = db.one("SELECT SUM(steps) FROM minute_samples").lng()
         val again = imp.run(demo)
         val after = db.one("SELECT (SELECT COUNT(*) FROM metric_samples) + (SELECT COUNT(*) FROM activities)").lng()
         log("second import $again")
         expect(before == after, "idempotent $before $after")
+        // the re-read window starts mid-day: the warm-up must give the same per-minute steps
+        val stepsAfter = db.one("SELECT SUM(steps) FROM minute_samples").lng()
+        expect(stepsBefore == stepsAfter, "steps after re-import $stepsBefore $stepsAfter")
         expect(again.tracks == 0, "tracks parsed once")
         db.close()
     }

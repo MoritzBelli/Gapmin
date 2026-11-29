@@ -243,7 +243,7 @@ private val COMP_INFO = mapOf(
     ),
     Component.RECOVERY to CompInfo(
         "Autonome Erholung",
-        "Wie stark sich das vegetative Nervensystem nachts erholt hat. Im erholsamen Schlaf überwiegt der Parasympathikus (Vagusnerv): Die Herzfrequenzvariabilität (RMSSD) steigt, der Puls sinkt. Nach hoher Trainingslast, Alkohol, Infekt oder psychischem Stress fällt die HRV und der Schlafpuls steigt. Bewertet wird nur gegen deine letzten 28 Nächte, weil absolute HRV-Werte zwischen Personen stark streuen.",
+        "Wie stark sich das vegetative Nervensystem nachts erholt hat. Im erholsamen Schlaf überwiegt der Parasympathikus (Vagusnerv): Die Herzfrequenzvariabilität (RMSSD) steigt, der Puls sinkt. Nach hoher Trainingslast, Alkohol, Infekt oder psychischem Stress fällt die HRV und der Schlafpuls steigt. Bewertet wird nur gegen deine Nächte der letzten 28 Tage, weil absolute HRV-Werte zwischen Personen stark streuen.",
         "0,50·HRV + 0,30·Schlafpuls + 0,20·Stress. HRV: z = (ln RMSSD − μ) / σ der Baseline; z ≤ −2 → 0, −1 → 45, 0 → 80, ≥ +0,5 → 100 (0,5 SD ≈ kleinste relevante Änderung). Schlafpuls: Δ zum Mittel ≤ 0 → 100, +3 → 70, +6 → 35, ≥ +9 bpm → 0. Stress (Garmin 0–100): ≤ 10 → 100, ≥ 40 → 0. Unter 7 Nächten Baseline grobe Bevölkerungswerte (vorläufig).",
         "Plews et al. 2012/2013 (ln RMSSD, 7-Tage-Mittel, SWC); Garmin/Firstbeat; Hilmisson et al. 2024",
     ),
@@ -365,7 +365,7 @@ fun SleepScreen(
                     MetricSection("Autonome Physiologie", AUTONOMIC_DEFS),
                     MetricSection("Atmung & Sauerstoff", BREATHING_DEFS),
                 ),
-                nights, selected, nightDate, nightDay, trailing = "vs. 28 Nächte",
+                nights, selected, nightDate, nightDay, trailing = "vs. 28 Tage",
             )
         }
     }
@@ -442,7 +442,11 @@ private fun ScoreCard(nights: List<SleepNight>, selected: Int) {
 @Composable
 private fun HypnoCard(nights: List<SleepNight>, selected: Int) {
     val n = nights[selected]
-    val prev = remember(nights, selected) { nights.drop(selected + 1).take(28) }
+    // the nights of the 28 days before (not simply the last 28 rows, which could reach back months after a break)
+    val prev = remember(nights, selected) {
+        val from = LocalDate.parse(n.night).minusDays(28).toString()
+        nights.drop(selected + 1).filter { it.night >= from }
+    }
     GCard {
         CardHead("Hypnogramm", "${Fmt.time(n.bedTs)} – ${Fmt.time(n.outTs)}", info = STAGE_INFO)
         if (n.hypnogram.isEmpty()) {
@@ -464,11 +468,12 @@ private fun HypnoCard(nights: List<SleepNight>, selected: Int) {
                 Stage.DEEP -> x.deepMin
                 Stage.LIGHT -> x.lightMin
                 Stage.REM -> x.remMin
-                else -> x.awakeMin
+                // like Garmin: awake time between falling asleep and the last waking (WASO); all minutes in bed are under "Wach gesamt"
+                else -> x.wasoMin
             }
             val awake = s.stage == Stage.AWAKE
             val pct = if (awake) null else share(n, min(n))
-            val mean = if (awake) prev.map { it.awakeMin }.takeIf { it.isNotEmpty() }?.average()
+            val mean = if (awake) prev.map { it.wasoMin }.takeIf { it.isNotEmpty() }?.average()
             else prev.mapNotNull { share(it, min(it)) }.takeIf { it.isNotEmpty() }?.average()
             val ref = when (s.stage) {
                 Stage.DEEP -> "13–23 %"
@@ -679,7 +684,9 @@ internal fun Hypnogram(n: SleepNight, modifier: Modifier) {
             val x0 = (s.offsetMin / total * size.width).toFloat().coerceAtMost(limit)
             val x1 = ((s.offsetMin + s.durMin) / total * size.width).toFloat().coerceAtMost(limit)
             val y = row(s.stage) * rowH + rowH / 2
-            if (i == 0) step.moveTo(x0, y) else step.lineTo(x0, y)
+            // a gap without data (unknown) is not bridged
+            val prev = n.hypnogram.getOrNull(i - 1)
+            if (prev == null || s.offsetMin > prev.offsetMin + prev.durMin + 1) step.moveTo(x0, y) else step.lineTo(x0, y)
             step.lineTo(x1, y)
         }
         drawPath(step, G.hairlineStrong, style = Stroke(1.dp.toPx()))

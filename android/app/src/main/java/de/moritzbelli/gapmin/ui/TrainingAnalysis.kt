@@ -263,7 +263,7 @@ private fun LoadCard(t: TrainingSummary, garmin: GarminDaily, modifier: Modifier
             CountUp(acwr, { Fmt.num(it, 2) }, style = T.hero.copy(fontSize = 48.sp))
             Spacer(Modifier.width(G.s3))
             Text(
-                if (acwr == null) "Verlauf im Aufbau (≥ 3 Wochen)" else Training.acwrLabel(acwr),
+                if (acwr == null) "Verlauf im Aufbau (≥ 4 Wochen)" else Training.acwrLabel(acwr),
                 style = T.sm, color = G.text2, modifier = Modifier.padding(bottom = 8.dp),
             )
         }

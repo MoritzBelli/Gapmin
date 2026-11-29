@@ -48,7 +48,7 @@ data class LoadDay(
     /** Days of history up to and including this one. */
     val history: Int,
 ) {
-    val acwr: Double? get() = if (history >= 21 && chronic > 1.0) acute / chronic else null
+    val acwr: Double? get() = if (history >= 28 && chronic > 1.0) acute / chronic else null
 }
 
 data class TrainingWeek(val monday: Long, val runs: Int, val distanceM: Double, val durationS: Double, val load: Double)
@@ -186,13 +186,8 @@ object Training {
     // ---- summary ---------------------------------------------------------------------------------
 
     fun anchors(acts: List<TrainingActivity>, days: List<HealthDay>): HrAnchors {
-        val maxes = acts.mapNotNull { it.maxHr }.filter { it in 120.0..230.0 }.sortedDescending()
-        // a single optical spike far above everything else is ignored
-        val max = when {
-            maxes.isEmpty() -> null
-            maxes.size >= 2 && maxes[0] - maxes[1] > 8 -> maxes[1]
-            else -> maxes[0]
-        }
+        // a single optical spike far above everything else is ignored (same rule as the run categories)
+        val max = Runs.robustMaxHr(acts.mapNotNull { it.maxHr })
         val rests = days.mapNotNull { it.restingHr }.filter { it in 25.0..120.0 }.take(30).sorted()
         val rest = if (rests.isEmpty()) null else rests[rests.size / 2]
         return HrAnchors(max ?: 190.0, rest ?: 60.0, max != null, rest != null)
@@ -232,7 +227,10 @@ object Training {
         val ka = 1 - exp(-1 / ATL_DAYS)
         val la = 2.0 / (7 + 1)
         val lc = 2.0 / (28 + 1)
-        var ctl = 0.0; var atl = 0.0; var acute = 0.0; var chronic = 0.0
+        // Starting the averages at 0 would make chronic load (and CTL) far too low for weeks and the ACWR too high;
+        // they start at the mean daily load of the first four weeks instead.
+        val seed = (first until minOf(first + 28, last + 1)).map { loads[it] ?: 0.0 }.average()
+        var ctl = seed; var atl = seed; var acute = seed; var chronic = seed
         val days = ArrayList<LoadDay>()
         for ((i, d) in (first..last).withIndex()) {
             val l = loads[d] ?: 0.0
