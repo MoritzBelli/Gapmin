@@ -41,17 +41,22 @@ class FixesTest {
         assertEquals(1200L, c.delta(ts("2026-11-29", 9, 5), 2200))
         // but 5000 steps in one minute are
         assertNull(c.delta(ts("2026-11-29", 9, 6), 7200))
-        // watch clock set back by an hour: older, lower totals reappear in between and must not be counted again
+        // the next monitoring file lacks the running counter: the sum drops and grows on from there (as Gadgetbridge counts it)
         val k = Cumulative.steps(berlin)
-        val t0 = ts("2026-11-29", 9, 0)
-        val seq = listOf(t0 to 3000L, t0 + 60 to 3010L, t0 + 120 to 2600L, t0 + 180 to 3030L, t0 + 240 to 2610L, t0 + 300 to 3050L)
-        val sum = seq.mapNotNull { (t, v) -> k.delta(t, v) }.drop(1).sum()
-        assertEquals(50L, sum)
-        // a watch with a wrong time zone restarts its counter at 01:00 local: still a reset
+        val t0 = ts("2026-11-28", 9, 0)
+        // file 1: walking 2000 + running 9000; file 2: only walking, 2000 -> 9000
+        val seq = listOf(t0 to 2000L, t0 + 3600 to 11000L, t0 + 7200 to 2100L) + (1..70).map { t0 + 7200 + it * 60L to 2100L + it * 100 }
+        val sum = seq.mapNotNull { (t, v) -> k.delta(t, v) }.sum()
+        assertEquals(11000L + 7000L, sum)
+        // the missing counter comes back: its steps were counted already, the jump is not counted again
+        assertNull(k.delta(seq.last().first + 60, 9100L + 9000L))
+        assertEquals(50L, k.delta(seq.last().first + 120, 18150L))
+        // a watch with a wrong time zone restarts its counter at 01:00 local: the lower total adds nothing, then it counts on
         val z = Cumulative.steps(berlin)
         z.delta(ts("2026-11-29", 0, 58), 9000)
         z.delta(ts("2026-11-29", 0, 59), 9002)
-        assertEquals(4L, z.delta(ts("2026-11-29", 1, 0), 4))
+        assertEquals(0L, z.delta(ts("2026-11-29", 1, 0), 4))
+        assertEquals(6L, z.delta(ts("2026-11-29", 1, 1), 10))
     }
 
     @Test
@@ -67,7 +72,7 @@ class FixesTest {
         val steps = db.query("SELECT steps FROM minute_samples ORDER BY ts").map { it[0].lng() }
         assertEquals(listOf(100L, 60L, null, 40L, 60L), steps)
         assertEquals(260.0, Health.listDays(db, 100_000, berlin).first().steps!!, 1e-9)
-        assertEquals("3", db.one("SELECT value FROM meta WHERE key = 'schema_version'").str())
+        assertEquals(Schema.VERSION.toString(), db.one("SELECT value FROM meta WHERE key = 'schema_version'").str())
         db.close()
     }
 

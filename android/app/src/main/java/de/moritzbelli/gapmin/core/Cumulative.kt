@@ -8,13 +8,16 @@ import java.time.ZoneId
  * watch's cumulative counters per activity type, and only AbstractSampleProvider.convertCumulativeSteps turns them into
  * per-sample values when Gadgetbridge reads them. Minutes without data are stored as -1.
  *
- * This converts one counter of one device back to per-sample values. The counter restarts at midnight on the watch; a reset is
- * recognised by the value dropping on a new local day or to less than half, or by a new local day after a gap of more than
- * [RESET_GAP_S] (no sample around midnight). The midnight test is loose on purpose: a watch with a wrong time zone restarts
- * its counter at another hour.
+ * This converts one counter of one device back to per-sample values exactly like Gadgetbridge does (convertCumulativeSteps
+ * and ActivityAnalysis): the value of a sample is the difference to the previous measured total of the same local day, the
+ * first sample of a day holds its whole total, and a lower total adds nothing. A lower total within the day is normal: the
+ * watch reports the counters per activity type (walking, running, ...) and a new monitoring file may lack a type, so the sum
+ * drops and grows on from there. Keeping the old, higher total as reference instead would drop every step until the sum
+ * catches up again.
  *
  * The watch does not write a record every minute (Gadgetbridge fills the gaps with -1 rows), so one value can hold the steps of
- * several minutes. Plausibility is therefore checked per elapsed minute (`maxPerMin`), not per row.
+ * several minutes. Plausibility is therefore checked per elapsed minute (`maxPerMin`), not per row; it removes the jump when a
+ * missing activity type comes back, whose steps were already counted.
  */
 class Cumulative(private val zone: ZoneId = ZoneId.systemDefault(), private val maxPerMin: Long = Long.MAX_VALUE / 2) {
     private var prev = -1L
@@ -24,27 +27,21 @@ class Cumulative(private val zone: ZoneId = ZoneId.systemDefault(), private val 
     /** Per-sample value for the running total `v` at `ts` (unix s); null for "not measured". */
     fun delta(ts: Long, v: Long?): Long? {
         if (v == null || v < 0) return null
-        // the sample at 00:00 still closes the previous day (Garmin timestamps end the interval)
+        // the sample at 00:00 still closes the previous day (Garmin timestamps end the interval), as in Gadgetbridge's sameDay
         val day = Instant.ofEpochSecond(ts - 1).atZone(zone).toLocalDate().toEpochDay()
-        val newDay = day != prevDay
-        val reset = prev < 0 || (newDay && ts - prevTs > RESET_GAP_S) || (v < prev && (newDay || v * 2 < prev))
-        if (!reset && v < prev) {
-            // a slightly lower total within the day is an older record in between (e.g. after the watch clock was set
-            // back): skip it and keep counting from the higher total, otherwise its steps would be counted twice
-            return null
-        }
-        val d = if (reset) v else v - prev
-        val minutes = if (reset) 0L else maxOf(1L, (ts - prevTs + 59) / 60)
+        val first = prev < 0 || day != prevDay
+        val d = if (first) v else v - prev
+        val minutes = maxOf(1L, (ts - prevTs + 59) / 60)
         prev = v
         prevTs = ts
         prevDay = day
+        if (first) return d
+        if (d <= 0) return 0
         // a jump far beyond what is possible in the elapsed time is a glitch, not activity
-        return if (!reset && d.toDouble() / minutes > maxPerMin) null else d
+        return if (d.toDouble() / minutes > maxPerMin) null else d
     }
 
     companion object {
-        const val RESET_GAP_S = 3 * 3600L
-
         /** Counters with their plausibility limits per minute: steps, distance (cm), active calories (kcal). */
         fun steps(zone: ZoneId = ZoneId.systemDefault()) = Cumulative(zone, 300)
         fun distanceCm(zone: ZoneId = ZoneId.systemDefault()) = Cumulative(zone, 60_000)

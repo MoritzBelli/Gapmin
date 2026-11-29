@@ -8,7 +8,7 @@ package de.moritzbelli.gapmin.core
  * durations in seconds unless the column name says otherwise (`*_min`).
  */
 object Schema {
-    const val VERSION = 3
+    const val VERSION = 4
 
     val SQL = """
 CREATE TABLE IF NOT EXISTS meta (
@@ -164,6 +164,7 @@ CREATE TABLE IF NOT EXISTS run_metrics (
         }
         val old = db.one("SELECT value FROM meta WHERE key = 'schema_version'").lng()
         if (old != null && old < 3) upgradeTo3(db)
+        if (old != null && old < 4) upgradeTo4(db)
         db.exec("INSERT OR REPLACE INTO meta (key, value) VALUES ('schema_version', ?)", listOf(VERSION.toString()))
     }
 
@@ -178,5 +179,14 @@ CREATE TABLE IF NOT EXISTS run_metrics (
         db.exec("DELETE FROM meta WHERE key = 'wm:GARMIN_EVENT_SAMPLE'")
         SleepJob.recompute(db, 0)
         dedupeActivities(db)
+    }
+
+    /**
+     * Version 4 converts the running step/distance/calorie totals like Gadgetbridge (a lower total adds nothing instead of
+     * being skipped until the old total is reached again). The stored values cannot be converted again, so the next import
+     * reads all activity samples anew.
+     */
+    private fun upgradeTo4(db: Sql) {
+        db.exec("DELETE FROM meta WHERE key = 'wm:GARMIN_ACTIVITY_SAMPLE'")
     }
 }
