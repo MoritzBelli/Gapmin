@@ -21,8 +21,8 @@ eines Tages. Der Langlebigkeitsindex bewertet **Niveaus über Wochen** (28 Tage,
 - **Mandsager et al. 2018** (122 007 Laufbandtests, 8,4 Jahre): kein oberes Limit des Nutzens. Gruppen nach alters- und
   geschlechtsspezifischen Perzentilen; adjustierte HR gegenüber „Elite“ (≥ 97,7. Perzentil): niedrig (< 25.) **5,04**,
   unterdurchschnittlich (25.–49.) **2,59**, überdurchschnittlich (50.–74.) **1,84**, hoch (75.–97,6.) **1,29**.
-- **Nes et al. 2014** (HUNT, 37 000 Personen, 24 Jahre): Auch die nicht durch Belastung gemessene Fitness sagte die Sterblichkeit vorher,
-  bei Männern 15 % weniger je MET.
+- **Nes et al. 2014** (HUNT, 18 348 Männer und 18 764 Frauen, im Mittel 24 Jahre): Auch eine ohne Belastungstest geschätzte Fitness
+  sagte Gesamt- und Herz-Kreislauf-Sterblichkeit vorher, bei Personen unter 60 Jahren.
 - Die AHA empfiehlt, die Fitness in der Praxis als klinisches Vitalzeichen zu erfassen (Ross et al. 2016).
 - **Referenzwerte (Loe et al. 2013, HUNT 3, 3 816 gesunde Norweger)**: VO2max mit 20–29 Jahren 54,4 ± 8,4 (Männer) und
   43,0 ± 7,7 ml/kg/min (Frauen), danach etwa **3,5 ml/kg/min weniger pro Jahrzehnt**. Daraus leitet sich auch das „Fitnessalter“
@@ -52,7 +52,8 @@ uneinheitlich belegt ist.
   moderat + 2 × intensiv, wie die WHO-Äquivalenz.
 - **Arem et al. 2015** (6 Kohorten, 661 137 Personen, 14 Jahre): gegenüber keiner Freizeitaktivität HR **0,80** unter dem Minimum,
   **0,69** bei 1–2 ×, **0,63** bei 2–3 ×, **0,61** bei 3–5 × des Minimums (Plateau). Kein Schaden bei 10 × und mehr.
-- **Lee et al. 2022** (Circulation, 116 221 Personen, 30 Jahre): 2–4 × der Empfehlung brachte zusätzliche 2–13 % Risikosenkung.
+- **Lee et al. 2022** (Circulation, 116 221 Personen, 30 Jahre): Gegenüber dem Erreichen der Empfehlung brachte das 2- bis 4-Fache
+  2–4 % (intensiv) bzw. 3–13 % (moderat) weniger Sterblichkeit. Darüber kein weiterer Vorteil, aber auch kein Schaden.
 - **Ekelund et al. 2019** (BMJ, 36 383 Personen mit Beschleunigungsmessung): MVPA oberstes gegen unterstes Quartil **HR 0,52**,
   größte Senkung (HR 0,39) bei etwa 24 min/Tag. Sitzzeit oberstes gegen unterstes Quartil HR 2,63, Anstieg vor allem über 9,5 h/Tag.
 - **VILPA** (Stamatakis et al. 2022): kurze intensive Alltagsbewegung von 1–2 min senkte die Sterblichkeit fast linear. Dafür sind
@@ -108,8 +109,9 @@ Designentscheidung in Anlehnung an die selbstberichteten Daten, nachgewiesen ist
   Quintil der relativen Amplitude) ging mit HR 1,54 für die Gesamtsterblichkeit einher. Die Amplitude braucht Bewegungszählwerte;
   aus Schritten ist der Wert im Schlaf fast immer 0, die Kennzahl liefe in die Sättigung. Nicht berechnet, die Regelmäßigkeit (SRI)
   bildet einen Teil davon ab.
-- **Ben-Dov et al. 2007** (3 957 Patienten mit Langzeit-Blutdruckmessung): Ein nächtlicher Pulsabfall unter 10 % gegenüber dem Tag
-  („non-dipping“) ging mit höherer Sterblichkeit einher. Klinische Kohorte, daher nur Zusatzwert.
+- **Ben-Dov et al. 2007** (3 957 Patienten mit Langzeit-Blutdruckmessung): „Non-dipping“ ist definiert als (Wach-HF − Schlaf-HF) /
+  Wach-HF < 0,1. Nur der Pulsabfall zeigte über die Dezile einen klaren linearen Zusammenhang mit der Sterblichkeit (unterstes gegen
+  oberstes Dezil HR 2,67). Klinische Kohorte, daher nur Zusatzwert.
 
 ### 1.9 Zusammengesetzte Scores
 - **Life's Essential 8** der AHA (Lloyd-Jones et al. 2022): acht Komponenten von 0–100, gemittelt; darunter Bewegung und Schlafdauer.

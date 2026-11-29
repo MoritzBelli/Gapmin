@@ -114,7 +114,10 @@ data class LongevityState(
     val vo2: Pair<Double, String>? = null,
 ) {
     fun at(epochDay: Long): LiDay? = history.lastOrNull { it.epochDay <= epochDay && it.epochDay > epochDay - 3 }
-    fun ago(days: Int): LiDay? = history.lastOrNull { it.epochDay <= day.epochDay - days }
+
+    /** Days with about the same data coverage as the reference day; only these are compared and drawn (no jumps when a part starts). */
+    val comparable: List<LiDay> get() = history.filter { it.coverage >= day.coverage - 0.05 }
+    fun ago(days: Int): LiDay? = comparable.lastOrNull { it.epochDay <= day.epochDay - days }
 }
 
 /** Everything the index needs about one day, precomputed once. */
@@ -225,8 +228,8 @@ object Longevity {
             .filter { it.first <= end }.maxByOrNull { it.first }
         if (g != null && g.first > end - 60) return g.second to "Garmin"
         val recent = estimates.filter { it.epochDay in (end - 89)..end }.takeLast(8).map { it.value }
-        if (recent.size >= 3) return median(recent) to "Gapmin-Schätzung (${recent.size} Läufe)"
-        if (g != null && g.first > end - 365) return g.second to "Garmin, ${end - g.first} Tage alt"
+        if (recent.size >= 3) return median(recent) to "Gapmin, ${recent.size} Läufe"
+        if (g != null && g.first > end - 365) return g.second to "Garmin, ${end - g.first} T alt"
         return null
     }
 

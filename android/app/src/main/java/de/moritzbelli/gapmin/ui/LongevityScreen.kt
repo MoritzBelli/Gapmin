@@ -246,7 +246,7 @@ fun LongevityScreen(
                 }
             }
         }
-        if (state.history.size >= 7) item(key = "history") { IndexHistory(state, Modifier.reveal(reveal, "history", 2)) }
+        if (state.comparable.size >= 7) item(key = "history") { IndexHistory(state, Modifier.reveal(reveal, "history", 2)) }
         if (state.levers.isNotEmpty()) item(key = "levers") { Levers(state, Modifier.reveal(reveal, "levers", 3)) }
         item(key = "derivation") { Derivation(day, state, Modifier.reveal(reveal, "derivation", 4)) }
         item(key = "extras") { Extras(state, Modifier.reveal(reveal, "extras", 5)) }
@@ -316,8 +316,9 @@ private enum class HistView(val label: String) { INDEX("Index"), DOMAINS("Domän
 private fun IndexHistory(state: LongevityState, modifier: Modifier) {
     var view by remember { mutableStateOf(HistView.INDEX) }
     val to = state.day.epochDay
-    val from = maxOf(state.history.first().epochDay, to - 365)
-    val win = state.history.filter { it.epochDay >= from }
+    val hist = state.comparable
+    val from = maxOf(hist.first().epochDay, to - 365)
+    val win = hist.filter { it.epochDay >= from }
     GCard(modifier.fillMaxWidth()) {
         CardHead("Verlauf", "${win.size} Tage")
         Segmented(HistView.entries.map { it to it.label }, view, { view = it }, Modifier.fillMaxWidth())
