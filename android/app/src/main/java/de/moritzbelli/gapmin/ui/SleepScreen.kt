@@ -170,7 +170,7 @@ private val AUTONOMIC_DEFS = listOf(
         note = "1 − Schlafpuls / Tagespuls (14 bis 2 h vor dem Zubettgehen). Fehlendes Dipping ist mit höherem kardiovaskulärem Risiko assoziiert.",
     ),
     MetricDef<SleepNight>(
-        "Stress im Schlaf", { it.physiology.stressAvg }, better = -1, color = G.stressRest,
+        "Stress im Schlaf", { it.physiology.stressAvg }, better = -1, color = G.stress,
         ref = "0–25 = Ruhe (Garmin-Skala)", refHi = 25.0, note = "Garmin/Firstbeat-Stresswert (0–100), aus HRV und Puls abgeleitet.",
     ),
     MetricDef<SleepNight>(
@@ -215,7 +215,7 @@ private val GARMIN_DEFS = listOf(
         "Unruhige Momente", gs("restless"), better = -1, color = G.text2,
         note = "Von der Uhr erkannte Bewegungen im Schlaf (Anzahl pro Nacht).",
     ),
-    MetricDef<SleepNight>("Stress im Schlaf (Garmin)", gs("stress"), digits = 1, better = -1, color = G.stressRest, ref = "0–25 = Ruhe"),
+    MetricDef<SleepNight>("Stress im Schlaf (Garmin)", gs("stress"), digits = 1, better = -1, color = G.stress, ref = "0–25 = Ruhe"),
 )
 
 /** Metrics offered in the long-term trend card. */
@@ -438,7 +438,8 @@ private fun ScoreCard(nights: List<SleepNight>, selected: Int, sleepGoalMin: Dou
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text(n.label, style = T.lg.copy(fontSize = 22.sp))
                 val st = when { n.score >= 80 -> Status.GOOD; n.score >= 60 -> Status.CAUTION; else -> Status.BAD }
-                StatusPill(when (st) { Status.GOOD -> "Gut"; Status.CAUTION -> "Mäßig"; else -> "Schwach" }, st)
+                // the pill adds the comparison with the own baseline instead of repeating the label
+                StatusPill(d28?.let { "${Fmt.signed(n.score - it.mean)} vs. Baseline" } ?: when (st) { Status.GOOD -> "Gut"; Status.CAUTION -> "Mäßig"; else -> "Schwach" }, st)
                 Text(
                     "${Fmt.time(n.onsetTs)} – ${Fmt.time(n.wakeTs)} · ${Fmt.hm(n.tstMin)} h" + (n.garminScore?.let { " · Garmin $it" } ?: ""),
                     style = T.stat, color = G.text2,

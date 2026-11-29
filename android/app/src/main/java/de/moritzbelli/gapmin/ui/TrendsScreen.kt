@@ -97,7 +97,7 @@ private val STRESS_DEFS = listOf(
         note = "Firstbeat-Stresswert aus HRV und Puls, nur in Ruhe gemessen. Bewegung und Aktivitäten erzeugen keine Werte.",
     ),
     MetricDef<HealthDay>("Stress Maximum", { it.stressMax }, better = -1, color = G.stress),
-    MetricDef<HealthDay>("Anteil Ruhe", { it.stressRest?.times(100) }, unit = "%", better = 1, color = G.stressRest),
+    MetricDef<HealthDay>("Anteil Ruhe", { it.stressRest?.times(100) }, unit = "%", better = 1, color = G.stress),
     MetricDef<HealthDay>("Anteil hoher Stress", { it.stressHigh?.times(100) }, unit = "%", digits = 1, better = -1, color = G.stressHigh),
     MetricDef<HealthDay>(
         "Body Battery max.", { it.bbMax }, better = 1, color = G.battery,

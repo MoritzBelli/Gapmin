@@ -140,7 +140,10 @@ fun TodayScreen(
                 LocalDate.now().minusDays(1) -> "Gestern"
                 else -> Fmt.dayShort(date)
             }
-            ScreenHeader(title, "${Fmt.dayLong(date)} · KW ${ld.get(IsoFields.WEEK_OF_WEEK_BASED_YEAR)}")
+            // the meta line adds to the title instead of repeating it
+            val kw = "KW ${ld.get(IsoFields.WEEK_OF_WEEK_BASED_YEAR)}"
+            val wd = ld.dayOfWeek.getDisplayName(java.time.format.TextStyle.FULL, java.util.Locale.GERMAN)
+            ScreenHeader(title, if (title == "Heute" || title == "Gestern") "${Fmt.dayLong(date)} · $kw" else "$wd · $kw")
         }
         if (days.isNotEmpty()) {
             item(key = "strip") {
@@ -252,7 +255,7 @@ private fun DialReadout(b: DayBins, min: Float?, live: Boolean) {
 
 private enum class Level { OK, WARN, BAD }
 
-private class FormPart(val label: String, val value: String, val level: Level?, val issue: String?, val onClick: () -> Unit, val okText: String = "Im Normalbereich")
+private class FormPart(val label: String, val value: String, val level: Level?, val issue: String?, val onClick: () -> Unit, val short: String? = null)
 
 /** Median resting HR of the 28 days before the shown day, if at least 7 are known. */
 private fun rhrBaseline(days: List<HealthDay>, epochDay: Long): Double? {
@@ -288,24 +291,28 @@ private fun DayForm(
                 when (hrv?.status) { -1 -> Level.BAD; 1 -> Level.WARN; 0 -> Level.OK; else -> null },
                 when (hrv?.status) { -1 -> "HRV unter Normal"; 1 -> "HRV über Normal"; else -> null },
                 onTrends,
+                when (hrv?.status) { -1 -> "Niedrig"; 1 -> "Hoch"; 0 -> "Normal"; else -> null },
             ),
             FormPart(
                 "Schlaf", night?.score?.toString() ?: "–",
                 night?.score?.let { if (it >= 80) Level.OK else if (it >= 60) Level.WARN else Level.BAD },
                 night?.score?.let { if (it < 60) "schwacher Schlaf" else if (it < 80) "mäßiger Schlaf" else null },
                 onSleep,
+                night?.score?.let { if (it < 60) "Schwach" else if (it < 80) "Mäßig" else "Gut" },
             ),
             FormPart(
                 "Last", acwr?.let { Fmt.num(it, 2) } ?: "–",
                 acwr?.let { if (it > 1.5) Level.BAD else if (it > 1.3) Level.WARN else Level.OK },
                 acwr?.let { if (it > 1.5) "sprunghafte Belastung" else if (it > 1.3) "erhöhte Belastung" else null },
                 onLoad,
+                acwr?.let { if (it > 1.5) "Sprunghaft" else if (it > 1.3) "Erhöht" else "Günstig" },
             ),
             FormPart(
                 "Ruhepuls", rhr?.let { "${Fmt.num(it)} bpm" } ?: "–",
                 diff?.let { if (it >= 5) Level.WARN else Level.OK },
                 diff?.takeIf { it >= 5 }?.let { "Ruhepuls +${Fmt.num(it)}" },
                 onTrends,
+                diff?.let { if (it >= 5) "+${Fmt.num(it)} bpm" else "Normal" },
             ),
         )
     }
@@ -363,7 +370,7 @@ private fun FormTile(p: FormPart, modifier: Modifier) {
     ) {
         Text(p.label, style = T.name)
         Text(p.value, style = T.xl.copy(fontSize = 28.sp, lineHeight = 30.sp), maxLines = 1)
-        if (st != null) StatusPill(p.issue?.replaceFirstChar { it.uppercase() } ?: p.okText, st)
+        if (st != null && p.short != null) StatusPill(p.short, st)
     }
 }
 

@@ -160,7 +160,7 @@ private fun RunDetailPage(
                 run.cadence?.let { "${if (it < 120) it * 2 else it} spm" },
                 run.calories?.let { "$it kcal" },
                 run.teAerobic?.let { "AE ${Fmt.num(it, 1)}" },
-            ).joinToString("  ·  "),
+            ).joinToString(" · "),
             style = T.stat, color = G.text2,
         )
         Spacer(Modifier.height(G.s5))
