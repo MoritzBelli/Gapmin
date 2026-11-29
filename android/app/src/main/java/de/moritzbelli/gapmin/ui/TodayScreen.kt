@@ -3,8 +3,6 @@ package de.moritzbelli.gapmin.ui
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.IntrinsicSize
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -30,7 +28,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -41,29 +38,31 @@ import de.moritzbelli.gapmin.core.HealthDay
 import de.moritzbelli.gapmin.core.Insights
 import de.moritzbelli.gapmin.core.RunSummary
 import de.moritzbelli.gapmin.core.SleepNight
-import de.moritzbelli.gapmin.core.Training
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
 import java.time.temporal.IsoFields
+import kotlin.math.abs
 import kotlin.math.exp
 
 private const val DIAL_INFO =
     "Zusammenfassung des Tages als 24-Stunden-Kreis, Mitternacht oben, im Uhrzeigersinn. Von außen nach innen: Puls (10-Minuten-Mittel, " +
         "Balkenlänge zwischen Tagesminimum und -maximum), Stress (Balkenlänge 0–100, Farbe nach Garmin-Kategorie), Body Battery (Linie, 0–100) " +
         "und Schritte (pro 10 Minuten, gemessen am aktivsten Abschnitt des Tages). Heute markiert ein Zeiger die aktuelle Uhrzeit.\n\n" +
-        "Antippen eines Rings zeigt die Werte zu dieser Uhrzeit, lange drücken und ziehen fährt den Tag ab, Antippen der Mitte setzt zurück. " +
-        "Die Einzeldiagramme darunter folgen derselben Uhrzeit.\n\n" +
+        "Antippen zeigt die Werte zu dieser Uhrzeit unter dem Kreis, kurz halten und ziehen fährt den Tag ab, Antippen der Mitte setzt zurück. " +
+        "Schritte zählen dabei vom Tagesbeginn bis zur gewählten Uhrzeit. Die Einzeldiagramme darunter folgen derselben Uhrzeit.\n\n" +
         "Stress und Body Battery sind proprietäre Firstbeat-Algorithmen ohne unabhängige Validierung: gut für Verläufe einer Person, " +
         "nicht für Vergleiche zwischen Personen. Quellen und Schwellen: docs/research/gesundheit.md. Kein Medizinprodukt."
 
-private const val SIGNAL_INFO =
-    "Drei Signale, bewusst nicht zu einem Score verrechnet:\n\n" +
+private const val FORM_INFO =
+    "Kurze Einordnung aus vier Werten, ohne sie zu einem Score zu verrechnen. Jeder Wert ist unauffällig, auffällig oder deutlich auffällig; " +
+        "zwei deutliche Auffälligkeiten ergeben „Erholung priorisieren“, eine deutliche oder zwei leichte „Etwas angeschlagen“.\n\n" +
         "HRV: 7-Tage-Mittel von ln RMSSD gegen den kleinsten relevanten Unterschied (Baseline ± 0,5 SD der 60 Tage davor). " +
-        "Darunter spricht für unvollständige Erholung (Plews 2012/2013; Vesterinen 2016; Javaloyes 2019).\n\n" +
-        "Belastung: Verhältnis akuter zu chronischer Trainingslast (EWMA 7/28 Tage, Banister-TRIMP). 0,8–1,3 gilt als günstiger Bereich, " +
-        "über 1,5 als sprunghafte Steigerung (Gabbett 2016; Williams 2017). Die Aussagekraft für Verletzungen ist umstritten (Impellizzeri 2020).\n\n" +
-        "Schlaf: Gapmin-Schlafscore der Nacht (docs/research/schlaf-score.md)."
+        "Darunter spricht für unvollständige Erholung, darüber ist leicht auffällig (Plews 2012/2013; Vesterinen 2016; Javaloyes 2019).\n\n" +
+        "Schlaf: Gapmin-Schlafscore der Nacht, ab 80 gut, unter 60 schwach (docs/research/schlaf-score.md).\n\n" +
+        "Belastung: Verhältnis akuter zu chronischer Trainingslast (EWMA 7/28 Tage, Banister-TRIMP). 0,8–1,3 gilt als günstig, " +
+        "über 1,3 als erhöht, über 1,5 als sprunghaft (Gabbett 2016; Williams 2017). Die Aussagekraft für Verletzungen ist umstritten (Impellizzeri 2020).\n\n" +
+        "Ruhepuls: gegen den Median der 28 Tage davor; 5 Schläge darüber sind auffällig (Buchheit 2014). Kein Medizinprodukt."
 
 private fun localDate(ts: Long): String = Instant.ofEpochSecond(ts).atZone(ZoneId.systemDefault()).toLocalDate().toString()
 
@@ -74,7 +73,7 @@ internal fun weekIntensity(days: List<HealthDay>): Map<Long, Double> {
 }
 
 /**
- * Start screen: the day at a glance. A 24-hour chronogram as summary, three recovery/load signals, the single 24-hour charts
+ * Start screen: the day at a glance. A 24-hour chronogram as summary, a short readiness summary, the single 24-hour charts
  * (heart rate, stress, Body Battery, steps) that share the dial's cursor, last night's sleep and the day's runs.
  * Long-term figures live in Trends. The day strip walks back through earlier days.
  */
@@ -153,7 +152,7 @@ fun TodayScreen(
         }
         if (d != null) {
             item(key = "dial-$date") { DialCard(d, bins, today, cursor, { cursor = it }, nowMin, Modifier.reveal(reveal, "dial", 0)) }
-            item(key = "signals") { Signals(d, night, insights, onOpenTrends, onOpenTraining, onOpenSleep, Modifier.reveal(reveal, "signals", 1)) }
+            item(key = "form") { DayForm(d, days, night, insights, onOpenTrends, onOpenTraining, onOpenSleep, Modifier.reveal(reveal, "form", 1)) }
             item(key = "charts-head") {
                 Text("EINZELWERTE · 24 H", style = T.label, color = G.text2, modifier = Modifier.padding(start = G.s1, top = G.s2))
             }
@@ -182,91 +181,153 @@ private fun DialCard(
         Column(Modifier.padding(horizontal = G.s1, vertical = G.s1)) { CardHead("Tagesverlauf", "24 h", info = DIAL_INFO) }
         DayDial(d.date, b, today, cursor, onCursor)
         Spacer(Modifier.height(G.s3))
-        val steps = d.steps ?: b.stepsUntil(1440f).takeIf { it > 0 }
+        DialReadout(b, cursor ?: nowMin, live = cursor == null && nowMin != null)
+    }
+}
+
+private fun nearestBb(b: DayBins, t: Long, maxGap: Long): Double? =
+    b.bb.filter { abs(it.ts - t) <= maxGap }.minByOrNull { abs(it.ts - t) }?.value
+
+/** Values at the cursor (today without cursor: now). Without either the cells stay empty. */
+@Composable
+private fun DialReadout(b: DayBins, min: Float?, live: Boolean) {
+    val m = min?.coerceIn(0f, 1439f)
+    val t = m?.let { b.tsAt(it) }
+    Column(Modifier.fillMaxWidth().padding(horizontal = G.s2, vertical = G.s1)) {
+        Text(
+            when {
+                t == null -> "–"
+                live -> "JETZT · ${Fmt.time(t)}"
+                else -> Fmt.time(t)
+            },
+            style = T.label, color = if (t == null) G.text3 else G.text1,
+        )
+        Spacer(Modifier.height(G.s2))
         ShareLegend(
             listOf(
-                Triple("Puls", if (d.hrMin != null && d.hrMax != null) "${Fmt.num(d.hrMin)}–${Fmt.num(d.hrMax)}" else "–", G.heart),
-                Triple("Stress", d.stressAvg?.let { "Ø ${Fmt.num(it)}" } ?: "–", G.stressMed),
-                Triple("Batterie", if (d.bbCharged != null) "+${Fmt.num(d.bbCharged)} / −${Fmt.num(d.bbDrained)}" else "–", G.battery),
-                Triple("Schritte", steps?.let { Fmt.num(it) } ?: "–", G.activity),
+                Triple("Puls", m?.let { b.at(b.hr, it) }?.let { "${Fmt.num(it)} bpm" } ?: "–", G.heart),
+                Triple("Stress", m?.let { b.at(b.stress, it) }?.let { Fmt.num(it) } ?: "–", G.stressMed),
+                Triple("Batterie", t?.let { nearestBb(b, it, 30 * 60) }?.let { Fmt.num(it) } ?: "–", G.battery),
+                Triple("Schritte", m?.let { if (b.hasSteps) Fmt.num(b.stepsUntil(it)) else null } ?: "–", G.activity),
             ),
-            Modifier.padding(horizontal = G.s2, vertical = G.s1),
         )
     }
 }
 
-/** HRV guidance, training load balance and sleep: three independent signals for the day. */
+private enum class Level { OK, WARN, BAD }
+
+private class FormPart(val label: String, val value: String, val level: Level?, val issue: String?, val onClick: () -> Unit)
+
+/** Median resting HR of the 28 days before the shown day, if at least 7 are known. */
+private fun rhrBaseline(days: List<HealthDay>, epochDay: Long): Double? {
+    val xs = days.filter { it.epochDay in (epochDay - 28) until epochDay }.mapNotNull { it.restingHr }.sorted()
+    if (xs.size < 7) return null
+    return if (xs.size % 2 == 1) xs[xs.size / 2] else (xs[xs.size / 2 - 1] + xs[xs.size / 2]) / 2
+}
+
+/**
+ * Short readiness summary of the day: a verdict and one line from HRV, sleep, load and resting HR, each tappable.
+ * Deliberately rule-based and transparent (FORM_INFO), not a score.
+ */
 @Composable
-private fun Signals(
+private fun DayForm(
     d: HealthDay,
+    days: List<HealthDay>,
     night: SleepNight?,
     insights: Insights,
-    onHrv: () -> Unit,
+    onTrends: () -> Unit,
     onLoad: () -> Unit,
     onSleep: () -> Unit,
     modifier: Modifier,
 ) {
-    val hrv = insights.hrv.firstOrNull { it.date == d.date }
-    val load = insights.training?.day(d.epochDay)
-    val acwr = load?.acwr
+    val parts = remember(d, days, night, insights) {
+        val hrv = insights.hrv.firstOrNull { it.date == d.date }
+        val acwr = insights.training?.day(d.epochDay)?.acwr
+        val base = rhrBaseline(days, d.epochDay)
+        val rhr = d.restingHr
+        val diff = if (rhr != null && base != null) rhr - base else null
+        listOf(
+            FormPart(
+                "HRV", hrv?.roll7?.let { "${Fmt.num(exp(it))} ms" } ?: "–",
+                when (hrv?.status) { -1 -> Level.BAD; 1 -> Level.WARN; 0 -> Level.OK; else -> null },
+                when (hrv?.status) { -1 -> "HRV unter Normal"; 1 -> "HRV über Normal"; else -> null },
+                onTrends,
+            ),
+            FormPart(
+                "Schlaf", night?.score?.toString() ?: "–",
+                night?.score?.let { if (it >= 80) Level.OK else if (it >= 60) Level.WARN else Level.BAD },
+                night?.score?.let { if (it < 60) "schwacher Schlaf" else if (it < 80) "mäßiger Schlaf" else null },
+                onSleep,
+            ),
+            FormPart(
+                "Belastung", acwr?.let { Fmt.num(it, 2) } ?: "–",
+                acwr?.let { if (it > 1.5) Level.BAD else if (it > 1.3) Level.WARN else Level.OK },
+                acwr?.let { if (it > 1.5) "sprunghafte Belastung" else if (it > 1.3) "erhöhte Belastung" else null },
+                onLoad,
+            ),
+            FormPart(
+                "Ruhepuls", rhr?.let { Fmt.num(it) } ?: "–",
+                diff?.let { if (it >= 5) Level.WARN else Level.OK },
+                diff?.takeIf { it >= 5 }?.let { "Ruhepuls +${Fmt.num(it)}" },
+                onTrends,
+            ),
+        )
+    }
+    val known = parts.count { it.level != null }
+    val bad = parts.count { it.level == Level.BAD }
+    val warn = parts.count { it.level == Level.WARN }
+    val (verdict, tone) = when {
+        known < 2 -> "Noch zu wenig Daten" to G.text3
+        bad >= 2 -> "Erholung priorisieren" to G.bad
+        bad == 1 || warn >= 2 -> "Etwas angeschlagen" to G.caution
+        warn == 1 -> "Solide" to G.good
+        else -> "Gut erholt" to G.good
+    }
+    val issues = parts.mapNotNull { it.issue }
+    val line = when {
+        known < 2 -> "Braucht einige Nächte mit HRV, Schlaf und Ruhepuls."
+        issues.isEmpty() -> "Alle Werte im üblichen Bereich."
+        else -> issues.joinToString(", ").replaceFirstChar { it.uppercase() } + "."
+    }
     var info by remember { mutableStateOf(false) }
-    Column(modifier) {
-        Row(Modifier.fillMaxWidth().padding(start = G.s1), verticalAlignment = Alignment.CenterVertically) {
-            Text("SIGNALE", style = T.label, color = G.text2, modifier = Modifier.weight(1f))
+    GCard(modifier, padding = G.s4) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text("TAGESFORM", style = T.label, color = G.text2, modifier = Modifier.weight(1f))
             InfoButton(info, { info = !info })
         }
-        InfoPanel(info, SIGNAL_INFO, Modifier.padding(bottom = G.s2))
-        Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(G.s2)) {
-            SignalCard(
-                "HRV 7 T",
-                hrv?.roll7?.let { Fmt.num(exp(it)) } ?: "–", "ms",
-                when (hrv?.status) { -1 -> "unter Normal"; 0 -> "normal"; 1 -> "über Normal"; else -> "im Aufbau" },
-                when (hrv?.status) { -1 -> G.bad; 1 -> G.caution; 0 -> G.good; else -> G.text3 },
-                Modifier.weight(1f), onHrv,
-            )
-            SignalCard(
-                "Belastung",
-                acwr?.let { Fmt.num(it, 2) } ?: "–", "ACWR",
-                if (acwr == null) (if (load != null) "im Aufbau" else "keine Daten") else Training.acwrLabel(acwr),
-                when {
-                    acwr == null -> G.text3
-                    acwr > 1.5 -> G.bad
-                    acwr > 1.3 -> G.caution
-                    acwr >= 0.8 -> G.good
-                    else -> G.text2
-                },
-                Modifier.weight(1f), onLoad,
-            )
-            SignalCard(
-                "Schlaf",
-                night?.score?.toString() ?: "–", "GSS",
-                night?.label ?: "keine Nacht",
-                night?.let { G.scoreColor(it.score.toDouble()) } ?: G.text3,
-                Modifier.weight(1f), onSleep,
-            )
+        InfoPanel(info, FORM_INFO, Modifier.padding(bottom = G.s2))
+        Spacer(Modifier.height(G.s1))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Dot(tone, 8.dp)
+            Spacer(Modifier.width(G.s2))
+            Text(verdict, style = T.lg.copy(fontSize = 21.sp), color = tone)
+        }
+        Spacer(Modifier.height(4.dp))
+        Text(line, style = T.sm, color = G.text2)
+        Spacer(Modifier.height(G.s3))
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(G.s1)) {
+            for (p in parts) FormChip(p, Modifier.weight(1f))
         }
     }
 }
 
 @Composable
-private fun SignalCard(label: String, value: String, unit: String, status: String, tone: Color, modifier: Modifier, onClick: () -> Unit) {
+private fun FormChip(p: FormPart, modifier: Modifier) {
+    val c = when (p.level) { Level.OK -> G.good; Level.WARN -> G.caution; Level.BAD -> G.bad; null -> G.text3 }
     Column(
         modifier
-            .fillMaxHeight()
-            .clip(RoundedCornerShape(20.dp))
-            .background(G.panel)
-            .pressable(onClick, haptic = true)
-            .padding(horizontal = 12.dp, vertical = 14.dp),
+            .clip(RoundedCornerShape(14.dp))
+            .background(G.surface2)
+            .pressable(p.onClick, haptic = true)
+            .padding(horizontal = 10.dp, vertical = 8.dp),
     ) {
-        Text(label.uppercase(), style = T.label, maxLines = 1)
-        Spacer(Modifier.height(6.dp))
-        ValueUnit(value, unit, T.xl.copy(fontSize = 22.sp))
-        Spacer(Modifier.height(6.dp))
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Dot(tone, 6.dp)
+            Dot(c, 5.dp)
             Spacer(Modifier.width(5.dp))
-            Text(status, style = T.stat.copy(fontSize = 10.sp), color = tone, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Text(p.label.uppercase(), style = T.label, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
+        Spacer(Modifier.height(2.dp))
+        Text(p.value, style = T.sm, color = G.text1, maxLines = 1)
     }
 }
 

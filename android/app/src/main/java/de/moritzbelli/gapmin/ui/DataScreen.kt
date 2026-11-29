@@ -109,10 +109,6 @@ fun DataScreen(state: UiState, actions: DataActions, listState: LazyListState, b
                     }
                     Spacer(Modifier.height(G.s3))
                 }
-                if (state.watchedExport != null) {
-                    PillButton("Jetzt von der Uhr aktualisieren", Modifier.fillMaxWidth(), primary = true, enabled = state.busy == null, icon = GIcons.Sync, onClick = actions.refresh)
-                    Spacer(Modifier.height(G.s2))
-                }
                 Row(horizontalArrangement = Arrangement.spacedBy(G.s2)) {
                     PillButton(
                         if (state.watchedExport == null) "Export wählen" else "Andere Datei",

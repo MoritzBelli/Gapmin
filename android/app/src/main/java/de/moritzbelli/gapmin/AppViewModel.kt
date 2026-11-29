@@ -166,9 +166,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 return@launch
             }
             val link = GadgetbridgeLink(getApplication())
-            _state.update { it.copy(busy = ImportProgress("Uhr synchronisieren", 0.1f), notice = null) }
+            _state.update { it.copy(busy = ImportProgress("Uhr synchronisieren", 0.04f), notice = null) }
             val sync = link.syncWatch()
-            _state.update { it.copy(busy = ImportProgress("Gadgetbridge exportiert", 0.5f)) }
+            _state.update { it.copy(busy = ImportProgress("Gadgetbridge exportiert", 0.08f)) }
             val export = link.exportDatabase()
             _state.update { it.copy(busy = null) }
             when (export) {
