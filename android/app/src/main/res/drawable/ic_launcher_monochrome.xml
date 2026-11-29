@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Themed (Material You) icon: same "Watch G" artwork as scripts/make_icons.py, one colour. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <group
+        android:scaleX="0.20253"
+        android:scaleY="0.20253"
+        android:translateX="2.152"
+        android:translateY="2.152">
+        <path
+            android:fillColor="#FFFFFFFF"
+            android:fillAlpha="0.45"
+            android:pathData="M218,44h76a22,22 0,0 1,22 22v46a22,22 0,0 1,-22 22h-76a22,22 0,0 1,-22 -22v-46a22,22 0,0 1,22 -22z M218,378h76a22,22 0,0 1,22 22v46a22,22 0,0 1,-22 22h-76a22,22 0,0 1,-22 -22v-46a22,22 0,0 1,22 -22z" />
+        <path
+            android:strokeColor="#FFFFFFFF"
+            android:strokeAlpha="0.6"
+            android:strokeWidth="16"
+            android:pathData="M106,256a150,150 0,1 0,300 0a150,150 0,1 0,-300 0z" />
+        <path
+            android:strokeColor="#FFFFFFFF"
+            android:strokeWidth="30"
+            android:strokeLineCap="round"
+            android:strokeLineJoin="round"
+            android:pathData="M319.6,192.4A90,90 0,1 0,346 256L292,256" />
+        <path
+            android:fillColor="#FFFFFFFF"
+            android:pathData="M242,256a14,14 0,1 0,28 0a14,14 0,1 0,-28 0z" />
+    </group>
+</vector>
