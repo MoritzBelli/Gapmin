@@ -39,8 +39,8 @@ class FixesTest {
         val c = Cumulative.steps(berlin)
         c.delta(ts("2026-11-29", 9, 0), 1000)
         assertEquals(1200L, c.delta(ts("2026-11-29", 9, 5), 2200))
-        // but 5000 steps in one minute are
-        assertNull(c.delta(ts("2026-11-29", 9, 6), 7200))
+        // no plausibility filter, as in Gadgetbridge
+        assertEquals(5000L, c.delta(ts("2026-11-29", 9, 6), 7200))
         // the next monitoring file lacks the running counter: the sum drops and grows on from there (as Gadgetbridge counts it)
         val k = Cumulative.steps(berlin)
         val t0 = ts("2026-11-28", 9, 0)
@@ -48,9 +48,8 @@ class FixesTest {
         val seq = listOf(t0 to 2000L, t0 + 3600 to 11000L, t0 + 7200 to 2100L) + (1..70).map { t0 + 7200 + it * 60L to 2100L + it * 100 }
         val sum = seq.mapNotNull { (t, v) -> k.delta(t, v) }.sum()
         assertEquals(11000L + 7000L, sum)
-        // the missing counter comes back: its steps were counted already, the jump is not counted again
-        assertNull(k.delta(seq.last().first + 60, 9100L + 9000L))
-        assertEquals(50L, k.delta(seq.last().first + 120, 18150L))
+        // the missing counter comes back: counted as in Gadgetbridge
+        assertEquals(9000L, k.delta(seq.last().first + 60, 9100L + 9000L))
         // a watch with a wrong time zone restarts its counter at 01:00 local: the lower total adds nothing, then it counts on
         val z = Cumulative.steps(berlin)
         z.delta(ts("2026-11-29", 0, 58), 9000)
