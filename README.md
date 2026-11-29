@@ -55,3 +55,4 @@ docker compose up -d    # API auf Port 8085
 | `scripts/` | Demo-Export, App-Icons, Android-Signierschlüssel |
 | `web/` | Frühere Web-Version (Browser-Prototyp) |
 | `docs/DESIGN.md` | Stilregeln |
+| `docs/GADGETBRIDGE-DATEN.md` | Wie die Garmin-Daten in Gadgetbridge vorliegen (laufende Summen, Zeitstempel, FIT-Dateien) und wie Gapmin sie lesen muss |

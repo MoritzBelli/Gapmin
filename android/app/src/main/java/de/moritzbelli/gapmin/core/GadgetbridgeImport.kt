@@ -5,6 +5,8 @@ import java.time.ZoneId
 import java.util.zip.ZipFile
 
 /**
+ * How the data is laid out (running totals, timestamps, FIT files): docs/GADGETBRIDGE-DATEN.md
+ *
  * Import a Gadgetbridge export (ZIP backup or the bare "Gadgetbridge" SQLite file)
  * into the app database. Incremental and idempotent: every source table keeps a
  * watermark in `meta`, rows are upserted, tracks are parsed once.

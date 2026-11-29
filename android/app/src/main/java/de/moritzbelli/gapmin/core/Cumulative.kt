@@ -1,6 +1,8 @@
 package de.moritzbelli.gapmin.core
 
 /**
+ * See docs/GADGETBRIDGE-DATEN.md before changing anything here.
+ *
  * Gadgetbridge stores Garmin steps, distance and active calories as running totals: FitImporter writes the sum of the watch's
  * cumulative counters on every sample, and the counter restarts when the watch's day starts. Minutes without data are -1.
  *
