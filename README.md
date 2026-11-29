@@ -14,7 +14,7 @@ Die App liest den Gadgetbridge-Export direkt auf dem Handy und funktioniert offl
 
 ## Stand
 
-- [x] **Heute**: 24-Stunden-Chronogramm als Zusammenfassung (Puls, Stress, Body Battery, Schritte), kurze Tagesform (HRV, Schlaf, Belastung, Ruhepuls), Einzeldiagramme des Tages (Puls, Stress, Body Battery, Schritte) mit gemeinsamem Ablese-Cursor; Langzeitwerte nur in Trends
+- [x] **Heute**: Langlebigkeitsindex, Tagesspuren (Puls, Stress, Body Battery, Schritte, Schlaf auf einer 24-h-Achse), danach die kurze Tagesform (HRV, Schlaf, Belastung, Ruhepuls), Einzeldiagramme des Tages (Puls, Stress, Body Battery, Schritte) mit gemeinsamem Ablese-Cursor; Langzeitwerte nur in Trends
 - [x] **Läufe**: Galerie mit Neon-Streckenformen, Monatsgruppen, Filter nach Lauftyp (automatisch klassifiziert), Detailansicht mit Pace-, HF- und Höhenprofil, Wischen zwischen Läufen
 - [x] **Training** ([Recherche](docs/research/training.md)): Banister-TRIMP, Fitness/Ermüdung/Form (CTL/ATL/TSB), ACWR (EWMA), Monotonie und Strain, Intensitätsverteilung (Seiler, Polarisationsindex), VO2max-Schätzung (ACSM + %HRR), VDOT, Bestzeiten und Riegel-Prognosen; je Lauf TRIMP, Efficiency Factor, Entkopplung, steigungskorrigierte Pace (Minetti), Zonen, Splits; Garmin-Werte aus dem Connect-Export
 - [x] **Schlaf**: Gapmin-Schlafscore auf Basis aktueller Studien ([Recherche & Konzept](docs/research/schlaf-score.md)), Hypnogramm, Teilscores, alle Nachtwerte, Verlauf; Rhythmus mit Sleep Regularity Index, Social Jetlag, Chronotyp, Schlafbilanz und Schlaffenster

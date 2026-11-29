@@ -200,7 +200,7 @@ fun LongevityHero(state: LongevityState, epochDay: Long?, onOpen: () -> Unit, mo
     }
 }
 
-/** Full-screen detail: ring, history, derivation of every part, levers and the extra measures. */
+/** Full-screen detail: ring, history, levers and the derivation of every part with the unscored measures of the same topic. */
 @Composable
 fun LongevityScreen(
     state: LongevityState?,
@@ -249,7 +249,6 @@ fun LongevityScreen(
         if (state.comparable.size >= 7) item(key = "history") { IndexHistory(state, Modifier.reveal(reveal, "history", 2)) }
         if (state.levers.isNotEmpty()) item(key = "levers") { Levers(state, Modifier.reveal(reveal, "levers", 3)) }
         item(key = "derivation") { Derivation(day, state, Modifier.reveal(reveal, "derivation", 4)) }
-        item(key = "extras") { Extras(state, Modifier.reveal(reveal, "extras", 5)) }
         item(key = "method") {
             GCard(Modifier.fillMaxWidth().reveal(reveal, "method", 6)) {
                 CardHead("Methode", info = METHOD_INFO)
@@ -397,6 +396,7 @@ private fun partInfo(p: LiPart): String = when (p) {
 private fun Derivation(day: LiDay, state: LongevityState, modifier: Modifier) {
     GCard(modifier.fillMaxWidth()) {
         CardHead("Herleitung", "Wert · Teilscore")
+        val extras = extraRows(state)
         LiDomain.entries.forEachIndexed { i, d ->
             if (i > 0) Spacer(Modifier.height(G.s5))
             val s = day.domains[d]
@@ -409,7 +409,30 @@ private fun Derivation(day: LiDay, state: LongevityState, modifier: Modifier) {
             }
             Spacer(Modifier.height(G.s2))
             for (p in LiPart.of(d)) PartRow(p, day.values[p], state)
+            // measures of the same topic that are not scored: same row, no score bar
+            val more = extras.filter { it.domain == d }
+            if (more.isNotEmpty()) {
+                Hairline(Modifier.padding(vertical = G.s2))
+                Text("Zusätzlich · nicht im Index", style = T.stat, color = G.text3)
+                more.forEach { ExtraRow(it) }
+            }
         }
+    }
+}
+
+@Composable
+private fun ExtraRow(x: LiExtra) {
+    var open by remember(x.label) { mutableStateOf(false) }
+    Column(Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text(x.label, style = T.sm, color = G.text1, maxLines = 1)
+                if (x.meta.isNotEmpty()) Text(x.meta, style = T.stat, color = G.text3, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            }
+            ValueUnit(x.value, x.unit, T.lg.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.Light))
+            InfoButton(open, { open = !open })
+        }
+        InfoPanel(open, x.info)
     }
 }
 
@@ -458,14 +481,16 @@ private fun partMeta(p: LiPart, v: LiValue?, state: LongevityState): String {
     }
 }
 
-@Composable
-private fun Extras(state: LongevityState, modifier: Modifier) {
+/** One of the nine measures that are not part of the index; it sits under the domain it belongs to. */
+private data class LiExtra(val domain: LiDomain, val label: String, val value: String, val unit: String, val meta: String, val info: String)
+
+private fun extraRows(state: LongevityState): List<LiExtra> {
     val e = state.extras
     val male = state.profile.male
-    data class X(val label: String, val value: String, val unit: String, val meta: String, val info: String)
-    val rows = listOfNotNull(
+    return listOfNotNull(
         e.fitnessAge?.let {
-            X(
+            LiExtra(
+                LiDomain.FITNESS,
                 "Fitnessalter", if (it <= 20.0) "≤ 20" else Fmt.num(it), "Jahre",
                 state.age?.let { a -> "Alter $a · ${Fmt.signed(it - a)} Jahre" } ?: "nach HUNT 3",
                 "Alter, in dem das Mittel der HUNT-Studie deiner VO2max entspricht: 25 + (${if (male == false) "43,0" else "54,4"} − VO2max) / 0,35. " +
@@ -473,7 +498,8 @@ private fun Extras(state: LongevityState, modifier: Modifier) {
             )
         },
         e.peak30?.let {
-            X(
+            LiExtra(
+                LiDomain.ACTIVITY,
                 "Peak-30-Kadenz", Fmt.num(it), "Schr./min", "Ø ${e.cadenceDays} Tage",
                 "Mittel der 30 schrittstärksten Minuten eines Tages. In der UK Biobank über die Schrittzahl hinaus mit niedrigerem Risiko " +
                     "verbunden (del Pozo Cruz 2022). Gadgetbridge fasst teils mehrere Minuten zusammen; Gapmin verteilt die Schritte gleichmäßig, " +
@@ -481,54 +507,40 @@ private fun Extras(state: LongevityState, modifier: Modifier) {
             )
         },
         e.briskMin?.let {
-            X(
+            LiExtra(
+                LiDomain.ACTIVITY,
                 "Zügige Minuten", Fmt.num(it), "min/Tag", "≥ 100 Schritte/min",
                 "Minuten mit mindestens 100 Schritten pro Minute, das entspricht moderater Intensität (CADENCE-Adults, Tudor-Locke 2018/2019).",
             )
         },
-        if (e.stepDays > 0) X(
+        if (e.stepDays > 0) LiExtra(
+            LiDomain.ACTIVITY,
             "Aktive Tage", "${e.activeDays}", "von ${e.stepDays}", "≥ 7 000 Schritte",
             "Tage mit mindestens 7 000 Schritten in den letzten 28 Tagen. Dort flacht die Risikokurve nach Ding 2025 ab.",
         ) else null,
         e.rhrDelta?.let {
-            X(
+            LiExtra(
+                LiDomain.HEART,
                 "Ruhepuls-Verlauf", Fmt.signed(it, 1), "bpm", e.rhrDeltaRef ?: "",
                 "Median der letzten 28 Tage gegen denselben Zeitraum ${e.rhrDeltaRef}. Ein dauerhafter Anstieg ging in der HUNT-Studie mit " +
                     "höherem Risiko einher (Nauman 2011).",
             )
         },
         e.hrDip?.let {
-            X(
+            LiExtra(
+                LiDomain.SLEEP,
                 "Nächtlicher Pulsabfall", Fmt.num(it * 100), "%", e.nonDipShare?.let { s -> "${Fmt.num(s * 100)} % der Nächte < 10 %" } ?: "",
                 "1 − Schlaf-HF / Tages-HF. Unter 10 % gilt als „non-dipping“ und war in einer klinischen Kohorte mit höherer Sterblichkeit " +
                     "verbunden (Ben-Dov 2007). Nur Einordnung, nicht im Index.",
             )
         },
         e.hrv?.let {
-            X(
+            LiExtra(
+                LiDomain.HEART,
                 "HRV (Nacht)", Fmt.num(it), "ms", "geom. Ø ${e.hrvNights} Nächte",
                 "Nicht im Index: Die Mortalitätsdaten stammen aus kurzen EKG-Messungen, für die nächtliche Handgelenk-HRV gibt es keine " +
                     "validierten Normwerte (Jarczok 2022). Steuerung gegen die eigene Baseline unter Trends.",
             )
         },
     )
-    if (rows.isEmpty()) return
-    GCard(modifier.fillMaxWidth()) {
-        CardHead("Weitere Kennzahlen", "nicht im Index")
-        rows.forEachIndexed { i, x ->
-            if (i > 0) Hairline(Modifier.padding(vertical = G.s2))
-            var open by remember(x.label) { mutableStateOf(false) }
-            Column(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) {
-                        Text(x.label, style = T.sm, color = G.text1, maxLines = 1)
-                        if (x.meta.isNotEmpty()) Text(x.meta, style = T.stat, color = G.text3, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    }
-                    ValueUnit(x.value, x.unit, T.lg.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.Light))
-                    InfoButton(open, { open = !open })
-                }
-                InfoPanel(open, x.info)
-            }
-        }
-    }
 }

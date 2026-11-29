@@ -165,11 +165,11 @@ fun TodayScreen(
             }
         }
         if (d != null) {
-            // v3: answer first (verdict + four figures), then one chart with one time axis, then the numbers
-            item(key = "form") { DayForm(d, days, night, insights, onOpenTrends, onOpenTraining, onOpenSleep, Modifier.reveal(reveal, "form", 0)) }
+            // the day's lanes come first (one chart, one time axis), then the day form (verdict + four figures), then the numbers
             item(key = "lanes-$date") {
-                LanesCard(d, bins, night?.takeIf { it.night == date }, today, cursor, { cursor = it }, nowMin, Modifier.reveal(reveal, "lanes", 1))
+                LanesCard(d, bins, night?.takeIf { it.night == date }, today, cursor, { cursor = it }, nowMin, Modifier.reveal(reveal, "lanes", 0))
             }
+            item(key = "form") { DayForm(d, days, night, insights, onOpenTrends, onOpenTraining, onOpenSleep, Modifier.reveal(reveal, "form", 1)) }
             item(key = "values-$date") { DayValuesCard(d, Modifier.reveal(reveal, "values", 2)) }
         }
         if (night != null) {
