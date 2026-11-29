@@ -61,6 +61,10 @@ fun ScreenHeader(title: String, meta: String? = null, modifier: Modifier = Modif
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(title, style = T.title, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
             trailing?.invoke(this)
+            LocalRefresh.current?.let { r ->
+                Spacer(Modifier.width(G.s2))
+                RefreshButton(r)
+            }
         }
         if (meta != null) {
             Spacer(Modifier.height(2.dp))

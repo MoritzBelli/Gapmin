@@ -1,6 +1,5 @@
 package de.moritzbelli.gapmin.ui
 
-import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
@@ -8,20 +7,13 @@ import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
-import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -30,12 +22,10 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
-import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
@@ -43,9 +33,6 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
-import de.moritzbelli.gapmin.core.Fmt
-import de.moritzbelli.gapmin.core.Sample
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.atan2
@@ -57,24 +44,25 @@ import kotlin.math.sin
 private val EDGE = 18.dp
 
 /** Rings as (inner radius, width) in fractions of the outer radius; the small gaps keep them apart. */
-private val HR_RING = 0.80f to 0.20f
-private val STRESS_RING = 0.655f to 0.125f
-private val BB_RING = 0.485f to 0.15f
-private val STEPS_RING = 0.355f to 0.11f
-private const val CENTRE = 0.335f
+private val HR_RING = 0.745f to 0.255f
+private val STRESS_RING = 0.555f to 0.175f
+private val BB_RING = 0.335f to 0.205f
+private val STEPS_RING = 0.165f to 0.155f
+private const val CENTRE = 0.15f
 
-private fun nearest(xs: List<Sample>, t: Long, maxGap: Long): Sample? {
-    var best: Sample? = null
-    for (s in xs) if (abs(s.ts - t) <= maxGap && (best == null || abs(s.ts - t) < abs(best.ts - t))) best = s
-    return best
-}
+/** How long a finger has to rest on the dial before dragging reads values instead of scrolling the page. */
+private const val HOLD_MS = 160L
+private const val HOLD = 0
+private const val TAP = 1
+private const val SCROLL = 2
 
 /**
  * 24-hour chronogram of one day as the summary of the day, midnight at the top, clockwise. Rings from outside in:
  * heart rate (radial bars between the day's min and max), stress (radial bars 0–100 in the Garmin category colour),
  * Body Battery (polar line 0–100) and steps (radial bars per 10 minutes). Today a hand marks the current time.
- * Tap a ring to read the values at that time (long-press and drag to scrub), tap the centre to reset.
- * The cursor is shared with the single charts below.
+ * The centre stays empty so the rings get the room. Tap to read the values at that time, rest the finger briefly and drag
+ * to scrub through the day (the page does not scroll meanwhile), tap the centre to reset. The values are shown below the
+ * dial by the caller; the cursor is shared with the single charts.
  */
 @Composable
 internal fun DayDial(
@@ -99,54 +87,57 @@ internal fun DayDial(
     val measurer = rememberTextMeasurer()
     val nowMin = if (isToday) b.minuteOf(System.currentTimeMillis() / 1000) else null
 
-    // values shown in the centre while reading
-    val centre = remember(cursor, b) {
-        val m = cursor ?: 1440f
-        val t = b.tsAt(m).coerceAtMost(b.tsAt(1440f) - 1)
-        DialReadout(
-            t = t,
-            bb = if (cursor == null) b.bb.maxOfOrNull { it.value } else nearest(b.bb, t, 20 * 60)?.value,
-            hr = cursor?.let { b.at(b.hr, it) },
-            stress = cursor?.let { b.at(b.stress, it) },
-            steps = cursor?.let { b.at(b.steps, it) },
-        )
-    }
-    // without a cursor: today the current Body Battery, other days the maximum
-    val bbNow = remember(b, nowMin != null) { if (nowMin != null) b.bb.lastOrNull()?.value else b.bb.maxOfOrNull { it.value } }
-
     Box(modifier.fillMaxWidth().aspectRatio(1f), contentAlignment = Alignment.Center) {
         Canvas(
             Modifier
                 .fillMaxSize()
                 .pointerInput(date) {
-                    fun minuteAt(o: Offset): Float? {
-                        val c = Offset(size.width / 2f, size.height / 2f)
-                        val r = minOf(size.width, size.height) / 2f - EDGE.toPx()
-                        val dx = o.x - c.x
-                        val dy = o.y - c.y
-                        if (hypot(dx, dy) < r * CENTRE) return null
-                        var a = atan2(dx, -dy) // 0 at the top, clockwise
-                        if (a < 0) a += (2 * PI).toFloat()
-                        return a / (2 * PI).toFloat() * 1440f
-                    }
-                    detectTapGestures(onTap = { o -> set(minuteAt(o)) })
-                }
-                .pointerInput(date) {
+                    val hub = { r: Float -> r * CENTRE }
+                    fun radius() = minOf(size.width, size.height) / 2f - EDGE.toPx()
                     fun angleMin(o: Offset): Float {
-                        var a = atan2(o.x - size.width / 2f, -(o.y - size.height / 2f))
+                        var a = atan2(o.x - size.width / 2f, -(o.y - size.height / 2f)) // 0 at the top, clockwise
                         if (a < 0) a += (2 * PI).toFloat()
                         return a / (2 * PI).toFloat() * 1440f
                     }
-                    detectDragGesturesAfterLongPress(
-                        onDragStart = { o ->
-                            set(angleMin(o))
-                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                        },
-                        onDrag = { ch, _ ->
-                            ch.consume()
-                            set(angleMin(ch.position))
-                        },
-                    )
+                    fun inHub(o: Offset) = hypot(o.x - size.width / 2f, o.y - size.height / 2f) < hub(radius())
+                    awaitEachGesture {
+                        val down = awaitFirstDown(requireUnconsumed = false)
+                        val slop = viewConfiguration.touchSlop
+                        // wait briefly: lifting = tap, moving away early = the page scrolls, resting = scrub
+                        var outcome = HOLD
+                        withTimeoutOrNull(HOLD_MS) {
+                            while (outcome == HOLD) {
+                                val ch = awaitPointerEvent().changes.firstOrNull { it.id == down.id }
+                                outcome = when {
+                                    ch == null || !ch.pressed -> TAP
+                                    (ch.position - down.position).getDistance() > slop -> SCROLL
+                                    else -> HOLD
+                                }
+                            }
+                        }
+                        when {
+                            outcome == TAP -> set(if (inHub(down.position)) null else angleMin(down.position))
+                            outcome == SCROLL -> Unit
+                            else -> {
+                                var last = angleMin(down.position)
+                                set(last)
+                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                while (true) {
+                                    val ev = awaitPointerEvent()
+                                    val ch = ev.changes.firstOrNull { it.id == down.id } ?: break
+                                    if (!ch.pressed) break
+                                    ch.consume()
+                                    val m = angleMin(ch.position)
+                                    // a light tick on every full hour passed
+                                    if ((m / 60f).toInt() != (last / 60f).toInt() && abs(m - last) < 720f) {
+                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    }
+                                    last = m
+                                    set(m)
+                                }
+                            }
+                        }
+                    }
                 },
         ) {
             val c = center
@@ -242,7 +233,6 @@ internal fun DayDial(
                 (v / stepHi).toFloat() * 0.9f + 0.1f
             }
 
-            drawCentreGlow(c, R * CENTRE)
         }
         // overlay: current time and reading cursor; only this small layer redraws for the pulse
         Canvas(Modifier.fillMaxSize()) {
@@ -266,31 +256,6 @@ internal fun DayDial(
             }
         }
 
-        AnimatedContent(
-            targetState = cursor != null,
-            transitionSpec = { fadeIn(tween(G.T_BASE)) togetherWith fadeOut(tween(G.T_FAST)) },
-            label = "dialCentre",
-        ) { reading ->
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                if (reading) {
-                    Text(Fmt.time(centre.t), style = T.label, color = G.text1)
-                    Spacer(Modifier.height(2.dp))
-                    ValueUnit(Fmt.num(centre.hr), "bpm", T.xl.copy(fontSize = 22.sp), color = if (centre.hr == null) G.text3 else G.heart)
-                    Text("Stress ${Fmt.num(centre.stress)}", style = T.stat, color = centre.stress?.let { stressColor(it) } ?: G.text3)
-                    Text("BB ${Fmt.num(centre.bb)}", style = T.stat, color = G.battery)
-                    Text("${Fmt.num(centre.steps ?: 0.0)} Schr.", style = T.stat, color = G.activity)
-                } else {
-                    Text(if (isToday) "BODY BATTERY" else "BB MAX", style = T.label)
-                    CountUp(bbNow, { Fmt.num(it) }, style = T.hero.copy(fontSize = 44.sp), durationMs = G.T_HERO)
-                    Text(if (isToday && nowMin != null) "jetzt · ${Fmt.time(System.currentTimeMillis() / 1000)}" else Fmt.dayShort(date), style = T.stat, color = G.text3)
-                }
-            }
-        }
     }
 }
 
-private class DialReadout(val t: Long, val bb: Double?, val hr: Double?, val stress: Double?, val steps: Double?)
-
-private fun DrawScope.drawCentreGlow(c: Offset, r: Float) {
-    drawCircle(Brush.radialGradient(listOf(Color.White.copy(alpha = 0.035f), Color.Transparent), c, r), r, c)
-}

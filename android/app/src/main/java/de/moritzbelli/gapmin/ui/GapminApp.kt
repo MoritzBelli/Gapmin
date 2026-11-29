@@ -43,6 +43,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -119,6 +120,8 @@ fun GapminApp(
     val navInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     val bottomPad = navInset + 104.dp
 
+    val refresh = remember(state.busy, actions) { RefreshControl(state.busy, actions.refresh) }
+    CompositionLocalProvider(LocalRefresh provides refresh) {
     Box(Modifier.fillMaxSize().background(G.bg)) {
         SharedTransitionLayout(Modifier.fillMaxSize()) {
             AnimatedContent(
@@ -202,7 +205,9 @@ fun GapminApp(
                 }
             }
         }
-        NoticeBanner(state.notice, state.busy?.step, dismissNotice, Modifier.align(Alignment.TopCenter))
+        // progress is shown by the refresh button in the header; the banner only reports the result
+        NoticeBanner(state.notice, null, dismissNotice, Modifier.align(Alignment.TopCenter))
+    }
     }
 }
 
