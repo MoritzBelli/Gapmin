@@ -38,8 +38,6 @@ import de.moritzbelli.gapmin.core.Fmt
 import de.moritzbelli.gapmin.core.HealthDay
 import de.moritzbelli.gapmin.core.Sample
 import androidx.compose.ui.unit.sp
-import de.moritzbelli.gapmin.core.Stage
-import de.moritzbelli.gapmin.core.SleepNight
 import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalTime
@@ -112,14 +110,13 @@ private fun clock(min: Float): String {
 /**
  * v3 "Tagesspuren": the day's channels stacked on one shared 24-hour axis (DESIGN.md, plot rule 1) instead of one card
  * per channel. Every lane has its own y scale and its name in the top left; one cursor reads all lanes (and the dial).
- * Sleep is a band of the night's stages, heart rate a line with its 10-minute range, stress one hue as an area,
+ * Heart rate is a line inside a band of its 10-minute range, stress 10-minute bars in Garmin's four bins,
  * Body Battery a line that breaks at gaps (no held values), steps hourly bars (the day's total is a number, not a
  * second line on the same axis).
  */
 @Composable
 internal fun DayLanes(
     b: DayBins,
-    night: SleepNight?,
     restingHr: Double?,
     cursor: Float?,
     onCursor: (Float?) -> Unit,
@@ -131,22 +128,11 @@ internal fun DayLanes(
     val set by rememberUpdatedState(onCursor)
     val reveal = remember(b) { Animatable(0f) }
     LaunchedEffect(b) { reveal.animateTo(1f, tween(G.T_DRAW + 300, easing = G.easeOut)) }
-    // the night's stages as (from, to, stage) in minutes of this day
-    val sleep = remember(night, b) {
-        night?.let { n ->
-            n.hypnogram.mapNotNull { s ->
-                val a = b.minuteOf(n.bedTs + s.offsetMin * 60L)
-                val z = b.minuteOf(n.bedTs + (s.offsetMin + s.durMin) * 60L)
-                if (z <= 0f || a >= 1440f || z - a <= 0f) null else Triple(a, z, s.stage)
-            }
-        } ?: emptyList()
-    }
     val hrVals = remember(b) { b.hrMin.filterNotNull() + b.hrMax.filterNotNull() }
     val hasHr = hrVals.isNotEmpty()
     val hasStress = remember(b) { b.stress.any { it != null } }
     val hasBb = b.bb.size >= 2
     val lanes = buildList {
-        if (sleep.isNotEmpty()) add(Lane.SLEEP)
         if (hasHr) add(Lane.HR)
         if (hasStress) add(Lane.STRESS)
         if (hasBb) add(Lane.BB)
@@ -156,11 +142,10 @@ internal fun DayLanes(
         Text(if (b.loaded) "Keine Messwerte an diesem Tag." else "Lädt …", style = T.unit, color = G.text3, modifier = Modifier.padding(vertical = G.s4))
         return
     }
-    val laneH = 46.dp
-    val sleepH = 24.dp
+    val laneH = 80.dp
     val gap = 14.dp
     val axisH = 18.dp
-    val total = lanes.fold(0.dp) { acc, l -> acc + (if (l == Lane.SLEEP) sleepH else laneH) + gap } + axisH
+    val total = lanes.fold(0.dp) { acc, l -> acc + laneH + gap } + axisH
     val nameStyle = T.name.copy(fontSize = 11.sp, lineHeight = 13.sp)
     Canvas(
         modifier
@@ -187,28 +172,35 @@ internal fun DayLanes(
         for (h in listOf(6, 12, 18)) drawLine(G.hairline, Offset(x(h * 60f), 0f), Offset(x(h * 60f), plotBottom), 1.dp.toPx())
         var top = 0f
         for (lane in lanes) {
-            val lh = (if (lane == Lane.SLEEP) sleepH else laneH).toPx()
+            val lh = laneH.toPx()
             val bottom = top + lh
             val inner = top + 14.dp.toPx() // room for the lane name
             drawLine(G.hairline, Offset(0f, bottom), Offset(w, bottom), 1.dp.toPx())
             when (lane) {
-                Lane.SLEEP -> for ((a, z, st) in sleep) {
-                    if (a > limit || st == Stage.AWAKE || st == Stage.UNMEASURABLE) continue
-                    val c = when (st) { Stage.DEEP -> G.stageDeep; Stage.REM -> G.stageRem; else -> G.stageLight }
-                    drawRoundRect(c, Offset(x(a), bottom - 8.dp.toPx()), Size((x(minOf(z, limit)) - x(a) - 0.5f).coerceAtLeast(1f), 8.dp.toPx()), CornerRadius(2.dp.toPx()))
-                }
                 Lane.HR -> {
                     val lo = (minOf(hrVals.min(), restingHr ?: hrVals.min()) - 3).coerceAtLeast(0.0)
                     val hi = hrVals.max() + 3
                     fun y(v: Double) = (bottom - (v - lo) / (hi - lo) * (bottom - inner)).toFloat()
-                    val bw = (x(10f) - x(0f)) * 0.7f
-                    for (i in 0 until 144) {
-                        val a = b.hrMin[i] ?: continue
-                        val z = b.hrMax[i] ?: continue
-                        val m = i * 10f + 5f
-                        if (m > limit) break
-                        drawLine(G.heart.copy(alpha = 0.16f), Offset(x(m), y(z)), Offset(x(m), y(a)), bw, cap = StrokeCap.Round)
+                    // band between the 10-minute min and max, one closed shape per uninterrupted run
+                    var run = ArrayList<Int>()
+                    fun band() {
+                        if (run.size >= 2) {
+                            val path = Path()
+                            run.forEachIndexed { k, i -> val px = x(i * 10f + 5f); val py = y(b.hrMax[i]!!); if (k == 0) path.moveTo(px, py) else path.lineTo(px, py) }
+                            for (i in run.asReversed()) path.lineTo(x(i * 10f + 5f), y(b.hrMin[i]!!))
+                            path.close()
+                            drawPath(path, G.heart.copy(alpha = 0.22f))
+                        }
+                        run = ArrayList()
                     }
+                    var lastI = -100
+                    for (i in 0 until 144) {
+                        if (b.hrMin[i] == null || b.hrMax[i] == null) continue
+                        if (i * 10f + 5f > limit) break
+                        if (i - lastI > 3) band()
+                        run.add(i); lastI = i
+                    }
+                    band()
                     for (p in binPath(b.hr, ::x, ::y, limit)) glowLine(p, G.heart, 1.4.dp.toPx())
                     cursor?.let { m -> b.at(b.hr, m)?.let { drawCircle(G.panelSolid, 4.dp.toPx(), Offset(x((m / 10f).toInt() * 10f + 5f), y(it))); drawCircle(G.heart, 2.6.dp.toPx(), Offset(x((m / 10f).toInt() * 10f + 5f), y(it))) } }
                     rangeText(measurer, "${Fmt.num(hrVals.min())}–${Fmt.num(hrVals.max())}", w, top)
@@ -216,26 +208,16 @@ internal fun DayLanes(
                 Lane.STRESS -> {
                     fun y(v: Double) = (bottom - v / 100.0 * (bottom - inner)).toFloat()
                     for (t in listOf(25.0, 50.0, 75.0)) drawLine(if (t == 50.0) G.hairline else G.hairline.copy(alpha = 0.04f), Offset(0f, y(t)), Offset(w, y(t)), 1.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(2f, 5f)))
-                    // one hue, area under the line per uninterrupted run
-                    var run: Path? = null
-                    var firstX = 0f
-                    var lastX = 0f
-                    var last = -100
-                    fun close() {
-                        val r = run ?: return
-                        r.lineTo(lastX, bottom); r.lineTo(firstX, bottom); r.close()
-                        drawPath(r, G.stress.copy(alpha = 0.28f))
-                        run = null
-                    }
+                    // Garmin's bins: 0–25 rest, 26–50 low, 51–75 medium, 76–100 high
+                    val bw = (x(10f) - x(0f)) * 0.86f
                     for (i in 0 until 144) {
                         val v = b.stress[i] ?: continue
                         val m = i * 10f + 5f
                         if (m > limit) break
-                        if (run == null || i - last > 3) { close(); run = Path().apply { moveTo(x(m), bottom); lineTo(x(m), y(v)) }; firstX = x(m) } else run!!.lineTo(x(m), y(v))
-                        lastX = x(m); last = i
+                        val c = when { v <= 25 -> StressBin.REST; v <= 50 -> StressBin.LOW; v <= 75 -> StressBin.MED; else -> StressBin.HIGH }
+                        val yy = y(v.coerceAtLeast(2.0))
+                        drawRoundRect(c, Offset(x(m) - bw / 2f, yy), Size(bw, bottom - yy), CornerRadius(minOf(bw / 2f, 1.5.dp.toPx())))
                     }
-                    close()
-                    for (p in binPath(b.stress, ::x, ::y, limit)) drawPath(p, G.stress, style = Stroke(1.2.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
                     rangeText(measurer, "0–100", w, top)
                 }
                 Lane.BB -> {
@@ -282,7 +264,15 @@ internal fun DayLanes(
     }
 }
 
-private enum class Lane(val label: String) { SLEEP("Schlaf"), HR("Puls"), STRESS("Stress"), BB("Body Battery"), STEPS("Schritte") }
+/** Garmin Connect's stress colours: blue rest, light orange low, orange medium, red-orange high. */
+private object StressBin {
+    val REST = Color(0xFF5FA8DC)
+    val LOW = Color(0xFFF3B76E)
+    val MED = Color(0xFFEE8A34)
+    val HIGH = Color(0xFFD9442B)
+}
+
+private enum class Lane(val label: String) { HR("Puls"), STRESS("Stress"), BB("Body Battery"), STEPS("Schritte") }
 
 private fun DrawScope.rangeText(measurer: androidx.compose.ui.text.TextMeasurer, text: String, w: Float, top: Float) {
     val t = measurer.measure(text, T.axis)

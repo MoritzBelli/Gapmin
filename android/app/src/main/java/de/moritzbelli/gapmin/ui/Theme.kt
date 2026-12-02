@@ -13,6 +13,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import de.moritzbelli.gapmin.R
+import de.moritzbelli.gapmin.core.ActivityType
 import de.moritzbelli.gapmin.core.RunCategory
 
 /**
@@ -113,6 +114,12 @@ object G {
     const val T_HERO = 1400
     /** Delay between staggered sections. */
     const val STAGGER = 45L
+
+    fun typeColor(t: ActivityType) = when (t) {
+        ActivityType.RUN -> runEasy
+        ActivityType.HIKE -> runTrail
+        ActivityType.BIKE -> runTempo
+    }
 
     fun runColor(c: RunCategory) = when (c) {
         RunCategory.EASY -> runEasy

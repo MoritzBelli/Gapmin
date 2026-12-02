@@ -55,7 +55,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import de.moritzbelli.gapmin.core.Fmt
 import de.moritzbelli.gapmin.core.HrAnchors
-import de.moritzbelli.gapmin.core.RunCategory
+import de.moritzbelli.gapmin.core.ActivityType
 import de.moritzbelli.gapmin.core.Training
 import de.moritzbelli.gapmin.core.TrainingActivity
 import de.moritzbelli.gapmin.core.RunSummary
@@ -115,7 +115,7 @@ private fun RunDetailPage(
     dataVersion: Int,
     onView: (TrackView) -> Unit,
 ) {
-    val color = G.runColor(run.category)
+    val color = G.typeColor(run.type)
     var track by remember(run.id) { mutableStateOf<List<TrackSample>?>(null) }
     LaunchedEffect(run.id, dataVersion) { loadTrack(run.id) { track = it } }
 
@@ -128,7 +128,7 @@ private fun RunDetailPage(
             .padding(horizontal = G.s4),
     ) {
         Row(Modifier.fillMaxWidth().height(72.dp), verticalAlignment = Alignment.CenterVertically) {
-            TypeTag(run.category.label, color)
+            TypeTag(run.type.label, color)
             Spacer(Modifier.size(G.s3))
             Label("${page + 1} / $count")
         }
@@ -150,7 +150,7 @@ private fun RunDetailPage(
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Bottom) {
             ValueUnit(Fmt.km(run.distanceM), "km", T.display.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.Light, fontSize = 44.sp, lineHeight = 46.sp), Modifier.weight(1.3f))
             StatCell("Zeit", Fmt.duration(run.durationS), "", Modifier.weight(1f), T.xl)
-            StatCell("Pace", Fmt.pace(run.paceSPerKm), "/km", Modifier.weight(1f), T.xl)
+            StatCell(run.paceLabel(), run.paceValue(), if (run.type == ActivityType.BIKE) "" else "/km", Modifier.weight(1f), T.xl)
         }
         Spacer(Modifier.height(G.s3))
         Text(
@@ -180,17 +180,17 @@ private fun RunDetailPage(
                 ) { m ->
                     Column(verticalArrangement = Arrangement.spacedBy(G.s3)) {
                         if (m == TrackView.TIMELINE) {
-                            if (series.pace.isNotEmpty()) LineChartCard("Pace", "min/km", series.dist, series.pace, color, invert = true) { Fmt.pace(it) }
+                            if (run.type != ActivityType.BIKE && series.pace.isNotEmpty()) LineChartCard("Pace", "min/km", series.dist, series.pace, color, invert = true) { Fmt.pace(it) }
                             if (series.hr.isNotEmpty()) LineChartCard("Herzfrequenz", "bpm", series.dist, series.hr, G.heart) { it.roundToInt().toString() }
                             if (series.ele.isNotEmpty()) LineChartCard("Höhe", "m", series.dist, series.ele, G.text1.copy(alpha = 0.85f), fill = true) { it.roundToInt().toString() }
                         } else {
-                            if (series.pace.isNotEmpty()) RouteHeatCard("Pace", "min/km", series, series.pace, listOf(G.mix(color, 0.2f), color), aspect, invert = true) { Fmt.pace(it) }
+                            if (run.type != ActivityType.BIKE && series.pace.isNotEmpty()) RouteHeatCard("Pace", "min/km", series, series.pace, listOf(G.mix(color, 0.2f), color), aspect, invert = true) { Fmt.pace(it) }
                             if (series.hr.isNotEmpty()) RouteHeatCard("Herzfrequenz", "bpm", series, series.hr, listOf(G.mix(G.heart, 0.2f), G.heart), aspect) { it.roundToInt().toString() }
                             if (series.ele.isNotEmpty()) RouteHeatCard("Höhe", "m", series, series.ele, ELEVATION, aspect) { it.roundToInt().toString() }
                         }
                     }
                 }
-                Text("Lange drücken und ziehen zeigt Werte an. Seitlich wischen für neuere und ältere Läufe.", style = T.stat, color = G.text3)
+                Text("Lange drücken und ziehen zeigt Werte an. Seitlich wischen für neuere und ältere Aktivitäten.", style = T.stat, color = G.text3)
             }
         }
         Spacer(Modifier.height(G.s3))
@@ -389,7 +389,7 @@ internal fun RunAnalysisCard(run: RunSummary, hr: HrAnchors?) {
     val m = run.metrics
     val act = remember(run) {
         TrainingActivity(
-            id = run.id, sport = if (run.category == RunCategory.TRAIL) "trail_running" else "running", category = run.category,
+            id = run.id, sport = run.sport, category = if (run.type == ActivityType.RUN) run.category else null,
             startTs = run.startTs, epochDay = run.startTs / 86400, durationS = run.durationS, distanceM = run.distanceM,
             avgHr = run.avgHr?.toDouble(), maxHr = run.maxHr?.toDouble(), ascentM = run.ascentM?.toDouble(), metrics = m,
         )
@@ -425,7 +425,7 @@ internal fun RunAnalysisCard(run: RunSummary, hr: HrAnchors?) {
             BarChart(
                 m.splits.map { 3600.0 / it },
                 m.splits.indices.map { "km ${it + 1}" },
-                G.runColor(run.category),
+                G.typeColor(run.type),
                 { Fmt.pace(3600 / it) }, height = 90.dp, unit = "/km",
             )
         }

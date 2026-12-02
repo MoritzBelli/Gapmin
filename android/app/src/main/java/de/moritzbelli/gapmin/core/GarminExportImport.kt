@@ -37,7 +37,7 @@ class GarminExportImport(private val db: Sql) {
         val KINDS = mapOf(
             "running" to 0x10L, "street_running" to 0x10L, "track_running" to 0x10L, "trail_running" to 0x040000F2L,
             "treadmill_running" to 0x100L, "indoor_running" to 0x100L, "walking" to 0x20L, "casual_walking" to 0x20L,
-            "speed_walking" to 0x20L, "cycling" to 0x80L, "road_biking" to 0x80L, "mountain_biking" to 0x80L,
+            "speed_walking" to 0x20L, "hiking" to 0x20L, "cycling" to 0x80L, "road_biking" to 0x80L, "mountain_biking" to 0x80L,
             "gravel_cycling" to 0x80L, "indoor_cycling" to 0x800L, "virtual_ride" to 0x800L,
         )
 

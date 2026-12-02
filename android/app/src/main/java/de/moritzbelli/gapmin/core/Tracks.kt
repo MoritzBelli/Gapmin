@@ -347,6 +347,8 @@ object Fit {
             i += size
         }
         i += d.devSize
+        // no fix yet: some devices write 0/0 instead of the invalid marker
+        if (lat == 0.0 && lon == 0.0) { lat = null; lon = null }
         val t = ts
         if (isRecord && t != null) {
             out.add(TrackPoint(t, lat, lon, ealt ?: alt, hr, cad, espd ?: spd, dist))

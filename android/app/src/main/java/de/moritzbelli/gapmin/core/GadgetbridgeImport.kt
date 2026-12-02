@@ -477,12 +477,13 @@ fun classifyAllRuns(db: Sql) {
         db.transaction {
             for (r in rows) {
                 val sport = r[1].str()
-                if (!Runs.isRun(sport)) continue
-                val cat = Runs.classify(sport!!, r[2].num(), r[3].num(), r[4].num(), r[5].num(), hrMax)
+                val type = Runs.typeOf(sport) ?: continue
+                // the internal run category only exists for runs; walking and cycling keep a null category
+                val cat = if (type == ActivityType.RUN) Runs.classify(sport!!, r[2].num(), r[3].num(), r[4].num(), r[5].num(), hrMax) else null
                 // keep user-given names; otherwise (re)generate from category
                 val name = r[7].str()
                 val keep = if (!name.isNullOrEmpty() && !name.startsWith("~")) name else null
-                st.run(listOf(cat.key, keep ?: "~${Runs.defaultName(cat, r[6].lng() ?: 0)}", r[0]))
+                st.run(listOf(cat?.key, keep ?: "~${Runs.defaultName(type, r[6].lng() ?: 0)}", r[0]))
             }
         }
     } finally {

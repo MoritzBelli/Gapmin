@@ -5,6 +5,8 @@ data class RunSummary(
     val id: String,
     val name: String,
     val category: RunCategory,
+    val type: ActivityType = ActivityType.RUN,
+    val sport: String = "running",
     val startTs: Long,
     val distanceM: Double,
     val durationS: Double,
@@ -21,7 +23,10 @@ data class RunSummary(
     /** Garmin values from the activity summary. */
     val teAnaerobic: Double? = null,
     val recoveryH: Double? = null,
-)
+) {
+    /** Average speed in km/h (cycling shows speed instead of pace). */
+    val speedKmh: Double get() = if (durationS > 0) distanceM / durationS * 3.6 else 0.0
+}
 
 data class TrackSample(
     val t: Long, val dist: Double?, val speed: Double?, val hr: Double?, val ele: Double?,
@@ -105,11 +110,13 @@ object Repo {
             """SELECT a.id, a.name, a.category, a.sport, a.start_ts, a.distance_m, a.duration_s, a.avg_pace_s_km, a.avg_hr, a.max_hr,
                       a.ascent_m, a.te_aerobic, a.route_preview, a.calories, a.avg_cadence, r.data, a.te_anaerobic, a.recovery_h
                FROM activities a LEFT JOIN run_metrics r ON r.activity_id = a.id ORDER BY a.start_ts DESC""",
-        ).filter { Runs.isRun(it[3].str()) }.map { r ->
+        ).filter { Runs.typeOf(it[3].str()) != null }.map { r ->
             RunSummary(
                 id = r[0].str()!!,
-                name = (r[1].str() ?: "Lauf").removePrefix("~"),
+                name = (r[1].str() ?: Runs.typeOf(r[3].str())!!.label).removePrefix("~"),
                 category = RunCategory.of(r[2].str()),
+                type = Runs.typeOf(r[3].str())!!,
+                sport = r[3].str()!!,
                 startTs = r[4].lng() ?: 0,
                 distanceM = r[5].num() ?: 0.0,
                 durationS = r[6].num() ?: 0.0,

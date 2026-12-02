@@ -167,7 +167,7 @@ fun TodayScreen(
         if (d != null) {
             // the day's lanes come first (one chart, one time axis), then the day form (verdict + four figures), then the numbers
             item(key = "lanes-$date") {
-                LanesCard(d, bins, night?.takeIf { it.night == date }, today, cursor, { cursor = it }, nowMin, Modifier.reveal(reveal, "lanes", 0))
+                LanesCard(d, bins, today, cursor, { cursor = it }, nowMin, Modifier.reveal(reveal, "lanes", 0))
             }
             item(key = "form") { DayForm(d, days, night, insights, onOpenTrends, onOpenTraining, onOpenSleep, Modifier.reveal(reveal, "form", 1)) }
             item(key = "values-$date") { DayValuesCard(d, Modifier.reveal(reveal, "values", 2)) }
@@ -191,7 +191,6 @@ private enum class DayView { LANES, DIAL }
 private fun LanesCard(
     d: HealthDay,
     b: DayBins,
-    night: SleepNight?,
     today: Boolean,
     cursor: Float?,
     onCursor: (Float?) -> Unit,
@@ -215,7 +214,7 @@ private fun LanesCard(
                 maxLines = 1, overflow = TextOverflow.Ellipsis,
             )
             Spacer(Modifier.height(G.s3))
-            DayLanes(b, night, d.restingHr, cursor, onCursor, nowMin)
+            DayLanes(b, d.restingHr, cursor, onCursor, nowMin)
         } else {
             DayDial(d.date, b, today, cursor, onCursor)
             Spacer(Modifier.height(G.s3))
@@ -419,11 +418,11 @@ private fun SleepToday(n: SleepNight, sameDay: Boolean, onClick: () -> Unit, mod
 
 @Composable
 private fun TodayRun(run: RunSummary, onClick: () -> Unit, modifier: Modifier) {
-    val color = G.runColor(run.category)
+    val color = G.typeColor(run.type)
     GCard(modifier.pressable(onClick)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Label("Lauf · ${Fmt.time(run.startTs)}", Modifier.weight(1f))
-            TypeTag(run.category.label, color)
+            Label("${run.type.label} · ${Fmt.time(run.startTs)}", Modifier.weight(1f))
+            TypeTag(run.type.label, color)
         }
         Spacer(Modifier.height(G.s3))
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -432,7 +431,7 @@ private fun TodayRun(run: RunSummary, onClick: () -> Unit, modifier: Modifier) {
                 Spacer(Modifier.height(G.s3))
                 Row(Modifier.fillMaxWidth()) {
                     StatCell("Zeit", Fmt.duration(run.durationS), "", Modifier.weight(1.25f), T.sm.copy(color = G.text1))
-                    StatCell("Pace", Fmt.pace(run.paceSPerKm), "", Modifier.weight(1f), T.sm.copy(color = G.text1))
+                    StatCell(run.paceLabel(), run.paceValue(), "", Modifier.weight(1f), T.sm.copy(color = G.text1))
                     StatCell("HF", run.avgHr?.toString() ?: "–", "", Modifier.weight(0.7f), T.sm.copy(color = G.text1))
                 }
             }

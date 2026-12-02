@@ -42,7 +42,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import de.moritzbelli.gapmin.core.Fmt
 import de.moritzbelli.gapmin.core.Insights
-import de.moritzbelli.gapmin.core.RunCategory
+import de.moritzbelli.gapmin.core.ActivityType
 import de.moritzbelli.gapmin.core.RunSummary
 import kotlinx.coroutines.delay
 
@@ -51,14 +51,18 @@ enum class RunSort(val label: String) { DATE("Neueste"), DISTANCE("Längste"), P
 /** Gallery of runs or the training analysis (load, intensity, VO2max, records). */
 enum class RunsMode(val label: String) { GALLERY("Galerie"), ANALYSIS("Analyse") }
 
-fun visibleRuns(runs: List<RunSummary>, filter: RunCategory?, sort: RunSort): List<RunSummary> {
-    val f = runs.filter { filter == null || it.category == filter }
+fun visibleRuns(runs: List<RunSummary>, filter: ActivityType?, sort: RunSort): List<RunSummary> {
+    val f = runs.filter { filter == null || it.type == filter }
     return when (sort) {
         RunSort.DATE -> f.sortedByDescending { it.startTs }
         RunSort.DISTANCE -> f.sortedByDescending { it.distanceM }
         RunSort.PACE -> f.sortedBy { if (it.paceSPerKm > 0) it.paceSPerKm else Double.MAX_VALUE }
     }
 }
+
+/** Cycling shows speed, running and walking pace. */
+internal fun RunSummary.paceLabel() = if (type == ActivityType.BIKE) "km/h" else "Pace"
+internal fun RunSummary.paceValue() = if (type == ActivityType.BIKE) Fmt.num(speedKmh, 1) else Fmt.pace(paceSPerKm)
 
 /** Shared-element plumbing: the route flies from tile to detail and back. */
 class SharedRoute(val shared: SharedTransitionScope, val anim: AnimatedVisibilityScope)
@@ -73,7 +77,7 @@ fun Modifier.sharedRoute(id: String, s: SharedRoute?): Modifier =
 fun RunsScreen(
     allRuns: List<RunSummary>,
     visible: List<RunSummary>,
-    filter: RunCategory?,
+    filter: ActivityType?,
     sort: RunSort,
     mode: RunsMode,
     insights: Insights,
@@ -81,14 +85,14 @@ fun RunsScreen(
     bottomPadding: Dp,
     shared: SharedRoute?,
     onMode: (RunsMode) -> Unit,
-    onFilter: (RunCategory?) -> Unit,
+    onFilter: (ActivityType?) -> Unit,
     onSort: (RunSort) -> Unit,
     onOpen: (RunSummary) -> Unit,
     onGoToData: () -> Unit,
 ) {
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val cols = (maxWidth / 176.dp).toInt().coerceIn(2, 5)
-        val typesPresent = remember(allRuns) { RunCategory.entries.filter { t -> allRuns.any { it.category == t } } }
+        val typesPresent = remember(allRuns) { ActivityType.entries.filter { t -> allRuns.any { it.type == t } } }
         val groups = remember(visible, sort, cols) {
             if (sort != RunSort.DATE) listOf(Triple(0, null as String?, visible))
             else visible.groupBy { Fmt.monthKey(it.startTs) }.map { (k, rs) -> Triple(k, Fmt.month(rs.first().startTs), rs) }
@@ -104,7 +108,7 @@ fun RunsScreen(
         ) {
             item(key = "head") {
                 val first = allRuns.minOfOrNull { it.startTs }
-                ScreenHeader("Läufe", if (first == null) "Noch keine Läufe" else "seit ${Fmt.month(first)}")
+                ScreenHeader("Aktivitäten", if (first == null) "Noch keine Aktivitäten" else "seit ${Fmt.month(first)}")
             }
             item(key = "mode") {
                 Segmented(RunsMode.entries.map { it to it.label }, mode, onMode, Modifier.fillMaxWidth().padding(bottom = G.s3))
@@ -115,7 +119,7 @@ fun RunsScreen(
             }
             item(key = "hero") {
                 Row(Modifier.fillMaxWidth().padding(top = G.s2, bottom = G.s4), horizontalArrangement = Arrangement.spacedBy(G.s6)) {
-                    Column { Label("Läufe"); CountUp(visible.size.toDouble(), { Fmt.num(it) }, style = T.xxl) }
+                    Column { Label("Aktivitäten"); CountUp(visible.size.toDouble(), { Fmt.num(it) }, style = T.xxl) }
                     Column { Label("Distanz"); CountUp(dist / 1000, { Fmt.num(it) }, "km", T.xxl) }
                     Column { Label("Zeit"); CountUp(hours, { Fmt.num(it) }, "h", T.xxl) }
                 }
@@ -127,7 +131,7 @@ fun RunsScreen(
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
                         FilterChip("Alle", filter == null, null) { onFilter(null) }
-                        for (t in typesPresent) FilterChip(t.label, filter == t, G.runColor(t)) { onFilter(t) }
+                        for (t in typesPresent) FilterChip(t.label, filter == t, G.typeColor(t)) { onFilter(t) }
                     }
                     Spacer(Modifier.height(G.s3))
                     Segmented(RunSort.entries.map { it to it.label }, sort, onSort, Modifier.fillMaxWidth())
@@ -136,7 +140,7 @@ fun RunsScreen(
             if (allRuns.isEmpty()) {
                 item(key = "empty") {
                     Column(Modifier.fillMaxWidth().padding(vertical = G.s8), horizontalAlignment = Alignment.CenterHorizontally) {
-                        Text("Noch keine Läufe.", style = T.md, color = G.text2)
+                        Text("Noch keine Aktivitäten.", style = T.md, color = G.text2)
                         Spacer(Modifier.height(G.s2))
                         Text(
                             "Importiere deinen Gadgetbridge-Export unter Daten.",
@@ -185,13 +189,13 @@ private fun MonthHeader(title: String, count: Int, dist: Double) {
         verticalAlignment = Alignment.Bottom,
     ) {
         Text(title, style = T.mdMedium, modifier = Modifier.weight(1f))
-        Text("$count Läufe · ${Fmt.km(dist, 0)} km", style = T.stat, color = G.text3)
+        Text("$count Aktivitäten · ${Fmt.km(dist, 0)} km", style = T.stat, color = G.text3)
     }
 }
 
 @Composable
 fun RunTile(run: RunSummary, index: Int, shared: SharedRoute?, modifier: Modifier = Modifier, onClick: () -> Unit) {
-    val color = G.runColor(run.category)
+    val color = G.typeColor(run.type)
     // staggered entrance: 30 ms per tile, at most 12 tiles deep
     val appear = remember(run.id) { Animatable(0f) }
     LaunchedEffect(run.id) {
@@ -216,7 +220,7 @@ fun RunTile(run: RunSummary, index: Int, shared: SharedRoute?, modifier: Modifie
                 strokeWidth = 1.5.dp,
                 paddingFraction = 0.1f,
             )
-            Box(Modifier.align(Alignment.TopStart).padding(2.dp)) { TypeTag(run.category.label, color) }
+            Box(Modifier.align(Alignment.TopStart).padding(2.dp)) { TypeTag(run.type.label, color) }
         }
         Spacer(Modifier.height(G.s2))
         Text("${Fmt.date(run.startTs)} · ${Fmt.time(run.startTs)}", style = T.stat, color = G.text3, maxLines = 1)
@@ -227,7 +231,7 @@ fun RunTile(run: RunSummary, index: Int, shared: SharedRoute?, modifier: Modifie
         Spacer(Modifier.height(G.s2))
         Row(Modifier.fillMaxWidth()) {
             MiniStat("Zeit", Fmt.duration(run.durationS), Modifier.weight(1.25f))
-            MiniStat("Pace", Fmt.pace(run.paceSPerKm), Modifier.weight(1f))
+            MiniStat(run.paceLabel(), run.paceValue(), Modifier.weight(1f))
             MiniStat("HF", run.avgHr?.toString() ?: "–", Modifier.weight(0.7f))
         }
     }

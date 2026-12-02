@@ -3,7 +3,7 @@ package de.moritzbelli.gapmin.core
 import java.time.Instant
 import java.time.ZoneId
 
-/** Classification of runs into categories and German default names. */
+/** Internal classification of runs (used by the training analysis, not shown in the list). */
 enum class RunCategory(val key: String, val label: String) {
     EASY("easy", "Locker"),
     RECOVERY("recovery", "Regeneration"),
@@ -15,6 +15,13 @@ enum class RunCategory(val key: String, val label: String) {
     companion object {
         fun of(key: String?) = entries.firstOrNull { it.key == key } ?: EASY
     }
+}
+
+/** What the activity list shows: the three kinds of outdoor activity, derived from the sport. */
+enum class ActivityType(val key: String, val label: String) {
+    RUN("run", "Laufen"),
+    HIKE("hike", "Wandern"),
+    BIKE("bike", "Fahrrad"),
 }
 
 object Runs {
@@ -29,6 +36,17 @@ object Runs {
 
     val RUN_SPORTS = setOf("running", "trail_running", "treadmill", "indoor_running", "indoor_track", "cross_country_running")
     fun isRun(sport: String?) = sport in RUN_SPORTS
+
+    val HIKE_SPORTS = setOf("walking")
+    val BIKE_SPORTS = setOf("cycling", "indoor_cycling")
+
+    /** The activity type shown in the list, or null for sports that are not listed. */
+    fun typeOf(sport: String?): ActivityType? = when (sport) {
+        in RUN_SPORTS -> ActivityType.RUN
+        in HIKE_SPORTS -> ActivityType.HIKE
+        in BIKE_SPORTS -> ActivityType.BIKE
+        else -> null
+    }
 
     /**
      * Highest plausible maximum heart rate: values outside 120–230 are ignored, and a single optical spike more than 8 bpm
@@ -62,21 +80,14 @@ object Runs {
         return RunCategory.EASY
     }
 
-    fun defaultName(category: RunCategory, startTs: Long, zone: ZoneId = ZoneId.systemDefault()): String {
+    /** "Morgenlauf", "Nachmittagswanderung", "Abendfahrt" … */
+    fun defaultName(type: ActivityType, startTs: Long, zone: ZoneId = ZoneId.systemDefault()): String {
         val h = Instant.ofEpochSecond(startTs).atZone(zone).hour
-        val part = when {
-            h < 11 -> "Morgenlauf"
-            h < 14 -> "Mittagslauf"
-            h < 18 -> "Nachmittagslauf"
-            else -> "Abendlauf"
-        }
-        return when (category) {
-            RunCategory.EASY -> "Lockerer $part"
-            RunCategory.RECOVERY -> "Regenerationslauf"
-            RunCategory.LONG -> "Langer Lauf"
-            RunCategory.TEMPO -> "Tempolauf"
-            RunCategory.INTERVALS -> "Intervalle"
-            RunCategory.TRAIL -> "Traillauf"
+        val i = when { h < 11 -> 0; h < 14 -> 1; h < 18 -> 2; else -> 3 }
+        return when (type) {
+            ActivityType.RUN -> listOf("Morgenlauf", "Mittagslauf", "Nachmittagslauf", "Abendlauf")[i]
+            ActivityType.HIKE -> listOf("Morgenwanderung", "Mittagswanderung", "Nachmittagswanderung", "Abendwanderung")[i]
+            ActivityType.BIKE -> listOf("Morgenfahrt", "Mittagsfahrt", "Nachmittagsfahrt", "Abendfahrt")[i]
         }
     }
 }

@@ -63,7 +63,7 @@ import androidx.compose.ui.unit.dp
 import de.moritzbelli.gapmin.Notice
 import de.moritzbelli.gapmin.UiState
 import de.moritzbelli.gapmin.core.DaySeries
-import de.moritzbelli.gapmin.core.RunCategory
+import de.moritzbelli.gapmin.core.ActivityType
 import de.moritzbelli.gapmin.core.TrackSample
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -71,7 +71,7 @@ import kotlinx.coroutines.launch
 /** `compact` tabs show only their icon (data management is not a daily destination). */
 enum class Tab(val label: String, val icon: ImageVector, val compact: Boolean = false) {
     TODAY("Heute", GIcons.Sun),
-    RUNS("Läufe", GIcons.Run),
+    RUNS("Aktivitäten", GIcons.Run),
     SLEEP("Schlaf", GIcons.Moon),
     TRENDS("Trends", GIcons.Trend),
     DATA("Daten", GIcons.Data, compact = true),
@@ -91,7 +91,7 @@ fun GapminApp(
     var tab by rememberSaveable { mutableStateOf(initialTab ?: Tab.TODAY) }
     var openLongevity by rememberSaveable { mutableStateOf(initialLongevity) }
     var openRun by rememberSaveable { mutableStateOf(initialRun) }
-    var filter by rememberSaveable { mutableStateOf<RunCategory?>(null) }
+    var filter by rememberSaveable { mutableStateOf<ActivityType?>(null) }
     var sort by rememberSaveable { mutableStateOf(RunSort.DATE) }
     var night by rememberSaveable { mutableIntStateOf(0) }
     var runsMode by rememberSaveable { mutableStateOf(RunsMode.GALLERY) }
