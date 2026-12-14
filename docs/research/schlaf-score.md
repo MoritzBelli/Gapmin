@@ -173,3 +173,15 @@ Zu Bett, Einschlafen, Aufwachen, Aufstehen, Zeit im Bett, Gesamtschlafzeit, Late
 - Bei B, Wiley JF, Trinder J, Manber R. Beyond the mean: a systematic review on the correlates of daily intraindividual variability of sleep/wake patterns. *Sleep Med Rev* 2016;28:108–124
 - Ergänzend: Walker M. *Why We Sleep / Das große Buch vom Schlaf.* Scribner 2017 / Goldmann 2018. Kritik: Guzey A. „Matthew Walker's 'Why We Sleep' Is Riddled with Scientific and Factual Errors“, guzey.com, 2019
 - Garmin: „How Garmin watches track your sleep, calculate sleep score“ (garmin.com Blog); the5krunner, Garmin Sleep Score
+
+---
+
+## Kalibrierung 2 (14.12.2026)
+
+Anlass: Der Score lag fast jede Nacht über 90 bzw. bei 96–98, weil fast jede Teilwertung ein breites Plateau bei 100 hatte. Die Kurven in
+`Sleep.parts` haben diese Plateaus nicht mehr: 100 gibt es nur im Optimum, die Schwellen aus der Literatur liegen bei etwa 80–90 Punkten.
+Gewichte und Verrechnung (gewichtetes Mittel) bleiben. Weitere Änderungen: Leichtschlaf zählt nicht mehr, eine Latenz unter 1 min gilt
+als nicht gemessen, bei der Atemfrequenz zählt nur ein Anstieg, die Regelmäßigkeit nutzt die gewöhnliche zirkuläre SD statt der MAD.
+
+**Die Punktwerte sind Designentscheidungen.** Studien stützen die Lage einzelner Schwellen, keine validiert eine 0–100-Kurve. Wo
+Abschnitt 2.2 andere Knoten nennt, gilt der Code.

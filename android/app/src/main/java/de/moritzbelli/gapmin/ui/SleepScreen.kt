@@ -259,37 +259,37 @@ private val COMP_INFO = mapOf(
     Component.DURATION to CompInfo(
         "Schlafdauer",
         "Gesamtschlafzeit (TST): Summe aus Leicht-, Tief- und REM-Schlaf.",
-        "7–9 h → 100. Unter 7 h linear bis 0 bei 4 h (6 h ≈ 67). Über 9 h sanft bis 80 bei 11 h, da ein Schaden langer Schlafdauer nicht belegt ist.",
+        "4 h → 0, 6 h → 60, 7 h → 82, 7,5 h → 90, 8 h → 96, 8,5 h → 100. Darüber sanft bis 75 bei 11 h, da ein Schaden langer Schlafdauer nicht belegt ist.",
         "Watson et al. 2015 (AASM/SRS-Konsens); Hirshkowitz et al. 2015 (NSF)",
     ),
     Component.CONTINUITY to CompInfo(
         "Schlafkontinuität",
         "Wie ungestört der Schlaf war: geschlafener Anteil der Bettzeit, Wachzeit nach dem Einschlafen, längere Aufwachphasen und Einschlafdauer. Die am besten belegte Qualitätsdimension.",
-        "0,40·SE + 0,30·WASO + 0,20·Aufwachen + 0,10·SOL. SE: 70 % → 0, 90 % → 100. WASO: 60 → 0, 10 min → 100. Aufwachen > 5 min: ≤ 1 → 100, 2 → 70, 3 → 40, ≥ 4 → 10. SOL: 60 → 0, 15 min → 100.",
+        "0,40·SE + 0,30·WASO + 0,20·Aufwachen + 0,10·SOL. SE: 75 % → 25, 85 % → 65, 90 % → 80, 95 % → 92, 99 % → 100. WASO: 0 → 100, 10 → 90, 20 → 78, 40 → 40, 60 min → 0. Aufwachen > 5 min: 0 → 100, 1 → 90, 2 → 70, 3 → 45. SOL: 15 → 92, 30 → 75, 60 min → 0; unter 1 min gilt als nicht gemessen und zählt nicht.",
         "Ohayon et al. 2017 (NSF-Delphi-Konsens, 277 Studien)",
     ),
     Component.RECOVERY to CompInfo(
         "Autonome Erholung",
         "Wie stark sich das vegetative Nervensystem nachts erholt hat. Im erholsamen Schlaf überwiegt der Parasympathikus (Vagusnerv): Die Herzfrequenzvariabilität (RMSSD) steigt, der Puls sinkt. Nach hoher Trainingslast, Alkohol, Infekt oder psychischem Stress fällt die HRV und der Schlafpuls steigt. Bewertet wird nur gegen deine Nächte der letzten 28 Tage, weil absolute HRV-Werte zwischen Personen stark streuen.",
-        "0,50·HRV + 0,30·Schlafpuls + 0,20·Stress. HRV: z = (ln RMSSD − μ) / σ der Baseline; z ≤ −2 → 0, −1 → 45, 0 → 80, ≥ +0,5 → 100 (0,5 SD ≈ kleinste relevante Änderung). Schlafpuls: Δ zum Mittel ≤ 0 → 100, +3 → 70, +6 → 35, ≥ +9 bpm → 0. Stress (Garmin 0–100): ≤ 10 → 100, ≥ 40 → 0. Unter 7 Nächten Baseline grobe Bevölkerungswerte (vorläufig).",
+        "0,50·HRV + 0,30·Schlafpuls + 0,20·Stress. HRV: z = (ln RMSSD − μ) / σ der Baseline; −2 → 0, −1 → 45, 0 → 78, +1 → 93, +2 → 100. Schlafpuls: Δ zum Mittel −6 → 100, 0 → 80, +3 → 60, +6 → 30, ≥ +9 bpm → 0. Stress (Garmin 0–100): 5 → 100, 15 → 82, 25 → 50, 40 → 0. Unter 7 Nächten Baseline grobe Bevölkerungswerte (vorläufig).",
         "Plews et al. 2012/2013 (ln RMSSD, 7-Tage-Mittel, SWC); Garmin/Firstbeat; Hilmisson et al. 2024",
     ),
     Component.STAGES to CompInfo(
         "Schlafarchitektur",
         "Anteile von Tief-, REM- und Leichtschlaf an der TST. Gering gewichtet: Kein Expertenkonsens zur optimalen Architektur, und Handgelenk-Geräte erreichen gegenüber Polysomnographie nur κ ≈ 0,2–0,5.",
-        "Mittel aus drei Bändern: Tief 13–23 % (−6 Punkte je %-Punkt außerhalb), REM 18–26 % (−5), Leicht ≤ 65 % (−4).",
+        "Mittel aus Tief- und REM-Anteil. Tief: 10 % → 55, 16 % → 85, 21 % → 100, 40 % → 65. REM: 15 % → 72, 20 % → 90, 24 % → 100, 41 % → 30. Leichtschlaf zählt nicht extra.",
         "Ohayon et al. 2004 (Metaanalyse, 65 Studien); Miller et al. 2022; Schyvens et al. 2025",
     ),
     Component.REGULARITY to CompInfo(
         "Regelmäßigkeit",
         "Wie konstant Einschlaf- und Aufwachzeit über 7 Nächte sind. In der UK Biobank sagte die Regelmäßigkeit die Sterblichkeit besser vorher als die Dauer.",
-        "Robuste SD (MAD × 1,4826) von Einschlaf- und Aufwachzeit, gemittelt. ≤ 20 min → 100, ≥ 90 min → 0. Eine einzelne Ausreißernacht wiegt wenig (Median).",
+        "SD von Einschlaf- und Aufwachzeit, gemittelt. 0 → 100, 30 → 88, 60 → 64, 90 → 38, 150 min → 0. Verschobene Wochenendnächte zählen voll mit.",
         "Windred et al. 2024 (n ≈ 61 000); Sletten et al. 2023 (NSF-Konsens)",
     ),
     Component.BREATHING to CompInfo(
         "Atmung & SpO2",
         "Nächtliche Atemfrequenz und Sauerstoffsättigung. Vor allem Warnsignale (Infekt, Höhe, Atmungsstörung), daher geringes Gewicht.",
-        "0,6·Atemfrequenz + 0,4·SpO2. Atemfrequenz: |Δ| zum Mittel ≤ 1 → 100, 3 → 40, ≥ 4 /min → 0 (ohne Baseline: 11,8–19,2 /min → 100). SpO2: ≥ 95 % → 100, 92 % → 40, ≤ 90 % → 0.",
+        "0,6·Atemfrequenz + 0,4·SpO2. Atemfrequenz: nur ein Anstieg zählt, +1 → 85, +2 → 55, ≥ +4 /min → 0 (ohne Baseline: 11,8–19,2 /min → 100). SpO2: ≥ 96 % → 100, 94 % → 92, 92 % → 75, 90 % → 40.",
         "Natarajan et al. 2021; npj Digit Med 2023 (nächtliche SpO2-Referenz)",
     ),
 )

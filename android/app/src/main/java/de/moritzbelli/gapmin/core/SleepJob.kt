@@ -153,6 +153,79 @@ object SleepJob {
         return count
     }
 
+    private fun meanSd(xs: List<Double>): Pair<Double?, Double?> {
+        if (xs.isEmpty()) return null to null
+        val mu = xs.average()
+        return mu to sqrt(xs.sumOf { (it - mu) * (it - mu) } / maxOf(1, xs.size - 1))
+    }
+
+    /**
+     * Scores all stored nights again with the current model, from the columns of `sleep_nights` alone, so that nights from
+     * the watch and from a Garmin export are treated alike and the trend has no step. Returns the number of nights.
+     */
+    fun rescore(db: Sql, zone: ZoneId = ZoneId.systemDefault()): Int {
+        val rows = db.query(
+            """SELECT night, device_id, onset_ts, wake_ts, tst_min, sol_min, waso_min, awakenings_long, efficiency, deep_min,
+              light_min, rem_min, hr_avg, hrv_avg, stress_avg, resp_avg, spo2_avg, details FROM sleep_nights ORDER BY night""",
+        )
+        db.transaction {
+            for (x in rows) {
+                val night = x[0].str()!!
+                val onset = x[2].lng() ?: 0
+                val wake = x[3].lng() ?: 0
+                fun d(i: Int) = x[i].num() ?: 0.0
+                val m = NightMetrics(
+                    bed = onset, onset = onset, wake = wake, out = wake,
+                    tibMin = 0.0, tstMin = d(4), solMin = d(5), wasoMin = d(6), awakenings = 0, awakeningsLong = x[7].lng()?.toInt() ?: 0,
+                    efficiency = d(8), deepMin = d(9), lightMin = d(10), remMin = d(11), awakeMin = 0.0,
+                    remLatencyMin = null, deepFirstHalfShare = null, remSecondHalfShare = null, segments = emptyList(),
+                )
+                val p = NightPhysiology(
+                    hrAvg = x[12].num(), hrMin = null, hrMinTs = null, hrDayAvg = null, hrDip = null,
+                    hrvAvg = x[13].num(), hrvMax = null, stressAvg = x[14].num(),
+                    respAvg = x[15].num(), respMin = null, respMax = null,
+                    spo2Avg = x[16].num(), spo2Min = null, spo2Below90 = null, bbGain = null,
+                )
+                val prev = previousNights(db, night)
+                val lnHrv = prev.mapNotNull { it[0].num() }.filter { it > 0 }.map { ln(it) }
+                val hrv = meanSd(lnHrv)
+                val b = Baselines(
+                    nights = lnHrv.size, lnHrvMean = hrv.first, lnHrvSd = hrv.second,
+                    hrMean = meanSd(prev.mapNotNull { it[1].num() }).first, respMean = meanSd(prev.mapNotNull { it[2].num() }).first,
+                )
+                val last6 = recent(prev, night)
+                val onsets = (listOf(onset) + last6.mapNotNull { it[3].lng() }).map { localClock(it, zone).minutes }
+                val wakes = (listOf(wake) + last6.mapNotNull { it[4].lng() }).map { localClock(it, zone).minutes }
+                val so = Sleep.clockSpread(onsets)
+                val sw = Sleep.clockSpread(wakes)
+                val spread = if (so != null && sw != null) (so + sw) / 2 else null
+                var mid = localClock(onset + (wake - onset) / 2, zone).minutes
+                if (mid > 720) mid -= 1440
+                val r = Sleep.scoreNight(m, p, b, Regularity(onsets.size, spread, mid))
+
+                val details = Json.parse(x[17].str()).asMap().orEmpty().entries.associateTo(linkedMapOf<Any?, Any?>()) { it.key to it.value }
+                details["factors"] = r.factors
+                details["label"] = r.label
+                details["provisional"] = r.provisional
+                details["baselines"] = linkedMapOf(
+                    "nights" to b.nights, "lnHrvMean" to b.lnHrvMean, "lnHrvSd" to b.lnHrvSd, "hrMean" to b.hrMean, "respMean" to b.respMean,
+                )
+                val c = r.components
+                db.exec(
+                    """UPDATE sleep_nights SET regularity_sd = ?, score = ?, score_duration = ?, score_continuity = ?, score_recovery = ?,
+                      score_stages = ?, score_regularity = ?, score_breathing = ?, coverage = ?, details = ?, updated_at = ?
+                      WHERE night = ? AND device_id = ?""",
+                    listOf(
+                        spread, r.score, c[Component.DURATION], c[Component.CONTINUITY], c[Component.RECOVERY], c[Component.STAGES],
+                        c[Component.REGULARITY], c[Component.BREATHING], r.coverage, Json.write(details), System.currentTimeMillis() / 1000,
+                        night, x[1].str(),
+                    ),
+                )
+            }
+        }
+        return rows.size
+    }
+
     /** Nights of the [BASELINE_DAYS] days before `night` (newest first): hrv, hr, resp, onset, wake, night. */
     private fun previousNights(db: Sql, night: String): List<Array<Any?>> =
         db.query(

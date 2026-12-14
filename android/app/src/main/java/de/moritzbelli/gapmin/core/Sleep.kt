@@ -10,6 +10,7 @@ import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
 import kotlin.math.sin
+import kotlin.math.sqrt
 
 /**
  * Night detection, sleep metrics and the Gapmin Sleep Score (GSS).
@@ -244,45 +245,47 @@ object Sleep {
     /** All sub-scores (0-100) of the GSS, see docs/research/schlaf-score.md §2.2. */
     fun parts(x: PartInput): List<PartScore> {
         val personal = x.b.nights >= 7
-        val tstH = x.tstMin / 60
-        val duration = if (tstH < 7) ramp(tstH, 4.0, 7.0) else if (tstH <= 9) 100.0 else interp(tstH, 9.0 to 100.0, 11.0 to 80.0)
+        // no plateaus: 100 only at the optimum, the thresholds from the literature sit around 80 to 90 points
+        val duration = interp(x.tstMin / 60, 4.0 to 0.0, 5.0 to 30.0, 6.0 to 60.0, 7.0 to 82.0, 7.5 to 90.0, 8.0 to 96.0, 8.5 to 100.0, 9.0 to 98.0, 10.0 to 88.0, 11.0 to 75.0, 12.0 to 65.0)
 
         val z = hrvZ(x.hrvAvg, x.b)
         val hrv = when {
             x.hrvAvg == null -> null
-            z != null -> interp(z, -2.0 to 0.0, -1.0 to 45.0, 0.0 to 80.0, 0.5 to 100.0)
+            z != null -> interp(z, -2.0 to 0.0, -1.0 to 45.0, 0.0 to 78.0, 0.5 to 86.0, 1.0 to 93.0, 2.0 to 100.0, 3.0 to 92.0)
             else -> ramp(x.hrvAvg, 20.0, 60.0) // grob, bis eine Baseline existiert
         }
         val hr = when {
             x.hrAvg == null -> null
-            personal && x.b.hrMean != null -> interp(x.hrAvg - x.b.hrMean, 0.0 to 100.0, 3.0 to 70.0, 6.0 to 35.0, 9.0 to 0.0)
+            personal && x.b.hrMean != null -> interp(x.hrAvg - x.b.hrMean, -6.0 to 100.0, -3.0 to 92.0, 0.0 to 80.0, 3.0 to 60.0, 6.0 to 30.0, 9.0 to 0.0)
             else -> ramp(-x.hrAvg, -75.0, -50.0)
         }
-        val stress = x.stressAvg?.let { ramp(-it, -40.0, -10.0) }
+        val stress = x.stressAvg?.let { interp(it, 5.0 to 100.0, 10.0 to 92.0, 15.0 to 82.0, 25.0 to 50.0, 40.0 to 0.0) }
 
         fun pct(v: Double) = if (x.tstMin > 0) v / x.tstMin * 100 else 0.0
-        fun band(v: Double, lo: Double, hi: Double, k: Double) = max(0.0, 100 - k * (if (v < lo) lo - v else if (v > hi) v - hi else 0.0))
 
-        val reg = if (x.regularityNights >= 3 && x.regularitySpread != null) ramp(-x.regularitySpread, -90.0, -20.0) else null
+        val reg = if (x.regularityNights >= 3 && x.regularitySpread != null) {
+            interp(x.regularitySpread, 0.0 to 100.0, 30.0 to 88.0, 45.0 to 76.0, 60.0 to 64.0, 90.0 to 38.0, 120.0 to 15.0, 150.0 to 0.0)
+        } else {
+            null
+        }
         val resp = x.respAvg?.let {
-            if (personal && x.b.respMean != null) interp(abs(it - x.b.respMean), 1.0 to 100.0, 3.0 to 40.0, 4.0 to 0.0)
+            if (personal && x.b.respMean != null) interp(it - x.b.respMean, 0.0 to 100.0, 1.0 to 85.0, 2.0 to 55.0, 3.0 to 25.0, 4.0 to 0.0)
             else if (it in 11.8..19.2) 100.0 else 50.0
         }
-        val spo2 = x.spo2Avg?.let { interp(it, 90.0 to 0.0, 92.0 to 40.0, 95.0 to 100.0) }
+        val spo2 = x.spo2Avg?.let { interp(it, 88.0 to 0.0, 90.0 to 40.0, 92.0 to 75.0, 94.0 to 92.0, 96.0 to 100.0) }
 
-        val third = 1.0 / 3
         return listOf(
             PartScore(Component.DURATION, "tst", "Gesamtschlafzeit (TST)", 1.0, duration),
-            PartScore(Component.CONTINUITY, "se", "Schlafeffizienz (SE)", 0.4, ramp(x.efficiency * 100, 70.0, 90.0)),
-            PartScore(Component.CONTINUITY, "waso", "Wach nach Einschlafen (WASO)", 0.3, ramp(-x.wasoMin, -60.0, -10.0)),
-            PartScore(Component.CONTINUITY, "wake", "Aufwachphasen > 5 min", 0.2, interp(x.awakeningsLong.toDouble(), 1.0 to 100.0, 2.0 to 70.0, 3.0 to 40.0, 4.0 to 10.0)),
-            PartScore(Component.CONTINUITY, "sol", "Einschlaflatenz (SOL)", 0.1, ramp(-x.solMin, -60.0, -15.0)),
+            PartScore(Component.CONTINUITY, "se", "Schlafeffizienz (SE)", 0.4, interp(x.efficiency * 100, 70.0 to 0.0, 75.0 to 25.0, 85.0 to 65.0, 90.0 to 80.0, 95.0 to 92.0, 99.0 to 100.0)),
+            PartScore(Component.CONTINUITY, "waso", "Wach nach Einschlafen (WASO)", 0.3, interp(x.wasoMin, 0.0 to 100.0, 10.0 to 90.0, 20.0 to 78.0, 40.0 to 40.0, 60.0 to 0.0)),
+            PartScore(Component.CONTINUITY, "wake", "Aufwachphasen > 5 min", 0.2, interp(x.awakeningsLong.toDouble(), 0.0 to 100.0, 1.0 to 90.0, 2.0 to 70.0, 3.0 to 45.0, 4.0 to 20.0, 6.0 to 0.0)),
+            // the watch usually starts the night at sleep onset: a latency of 0 means "not measured", not "perfect"
+            PartScore(Component.CONTINUITY, "sol", "Einschlaflatenz (SOL)", 0.1, if (x.solMin < 1) null else interp(x.solMin, 15.0 to 92.0, 30.0 to 75.0, 45.0 to 45.0, 60.0 to 0.0)),
             PartScore(Component.RECOVERY, "hrv", "HRV, ln RMSSD (z)", 0.5, hrv),
             PartScore(Component.RECOVERY, "hr", "Schlafpuls (Δ zum Mittel)", 0.3, hr),
             PartScore(Component.RECOVERY, "stress", "Stress im Schlaf", 0.2, stress),
-            PartScore(Component.STAGES, "deep", "Tiefschlaf-Anteil", third, band(pct(x.deepMin), 13.0, 23.0, 6.0)),
-            PartScore(Component.STAGES, "rem", "REM-Anteil", third, band(pct(x.remMin), 18.0, 26.0, 5.0)),
-            PartScore(Component.STAGES, "light", "Leichtschlaf-Anteil", third, band(pct(x.lightMin), 0.0, 65.0, 4.0)),
+            PartScore(Component.STAGES, "deep", "Tiefschlaf-Anteil", 0.5, interp(pct(x.deepMin), 5.0 to 0.0, 10.0 to 55.0, 16.0 to 85.0, 21.0 to 100.0, 26.0 to 95.0, 40.0 to 65.0)),
+            PartScore(Component.STAGES, "rem", "REM-Anteil", 0.5, interp(pct(x.remMin), 5.0 to 0.0, 10.0 to 40.0, 15.0 to 72.0, 20.0 to 90.0, 24.0 to 100.0, 30.0 to 92.0, 41.0 to 30.0)),
             PartScore(Component.REGULARITY, "reg", "Streuung Einschlaf-/Aufwachzeit", 1.0, reg),
             PartScore(Component.BREATHING, "resp", "Atemfrequenz", 0.6, resp),
             PartScore(Component.BREATHING, "spo2", "SpO2", 0.4, spo2),
@@ -377,25 +380,21 @@ object Sleep {
         return if (w > 0) s / w else null
     }
 
-    /** Robust spread (MAD × 1.4826) of clock times in minutes, handling the midnight wrap. */
+    /**
+     * Sample SD of clock times in minutes around their circular mean (handles the midnight wrap). Not a robust estimator on
+     * purpose: two or three shifted nights (weekend) must show up.
+     */
     fun clockSpread(minutesOfDay: List<Double>): Double? {
         if (minutesOfDay.size < 2) return null
         val ang = minutesOfDay.map { it / 1440 * 2 * Math.PI }
         val c = atan2(ang.map { sin(it) }.average(), ang.map { cos(it) }.average())
         val centre = ((c / (2 * Math.PI)) * 1440 + 1440) % 1440
-        val dev = minutesOfDay.map {
+        val sum = minutesOfDay.sumOf {
             var d = it - centre
             if (d > 720) d -= 1440
             if (d < -720) d += 1440
-            d
+            d * d
         }
-        val med = median(dev)
-        return median(dev.map { abs(it - med) }) * 1.4826
-    }
-
-    private fun median(xs: List<Double>): Double {
-        val s = xs.sorted()
-        val m = s.size / 2
-        return if (s.size % 2 == 1) s[m] else (s[m - 1] + s[m]) / 2
+        return sqrt(sum / (minutesOfDay.size - 1))
     }
 }
