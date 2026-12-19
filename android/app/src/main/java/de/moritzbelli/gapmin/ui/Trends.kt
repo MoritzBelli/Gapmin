@@ -46,6 +46,7 @@ import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.drawText
@@ -53,7 +54,6 @@ import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import de.moritzbelli.gapmin.core.Desc
 import de.moritzbelli.gapmin.core.Fmt
 import de.moritzbelli.gapmin.core.Stat
 import java.time.LocalDate
@@ -70,9 +70,13 @@ private val monthYear: DateTimeFormatter = DateTimeFormatter.ofPattern("MMM yy",
 private fun dayText(epochDay: Long) = Fmt.dayShort(LocalDate.ofEpochDay(epochDay).toString())
 private fun monthText(epochDay: Long) = monthYear.format(LocalDate.ofEpochDay(epochDay)).replace("..", ".")
 
-/** Bucket key and bucket centre (epoch day) of a day: calendar weeks or calendar months. */
-private fun bucketOf(day: Long, monthly: Boolean): Pair<Long, Double> {
-    if (!monthly) {
+/** Aggregation of the chart marks: single days (windows up to two weeks), calendar weeks or calendar months. */
+private enum class Grain { DAY, WEEK, MONTH }
+
+/** Bucket key and bucket centre (epoch day) of a day. */
+private fun bucketOf(day: Long, grain: Grain): Pair<Long, Double> {
+    if (grain == Grain.DAY) return day to day.toDouble()
+    if (grain == Grain.WEEK) {
         // ISO weeks, Monday to Sunday: epoch day 0 (1 Jan 1970) was a Thursday
         val w = Math.floorDiv(day + 3, 7L)
         return w to w * 7.0
@@ -81,26 +85,26 @@ private fun bucketOf(day: Long, monthly: Boolean): Pair<Long, Double> {
     return (d.year * 12L + d.monthValue) to (d.withDayOfMonth(1).toEpochDay() + (d.lengthOfMonth() - 1) / 2.0)
 }
 
-private fun buckets(pts: List<Pair<Long, Double>>, monthly: Boolean): List<Bucket> =
-    pts.groupBy { bucketOf(it.first, monthly).first }.toSortedMap().map { (_, l) ->
+private fun buckets(pts: List<Pair<Long, Double>>, grain: Grain): List<Bucket> =
+    pts.groupBy { bucketOf(it.first, grain).first }.toSortedMap().map { (_, l) ->
         val vs = l.map { it.second }
         val m = vs.average()
         val sd = if (vs.size >= 3) sqrt(vs.sumOf { (it - m) * (it - m) } / (vs.size - 1)) else null
-        Bucket(bucketOf(l.first().first, monthly).second, vs.size, m, sd, vs.min(), vs.max(), l.first().first, l.last().first)
+        Bucket(bucketOf(l.first().first, grain).second, vs.size, m, sd, vs.min(), vs.max(), l.first().first, l.last().first)
     }
 
 /** Distance between two monthly means above which the history has a hole (more than one missing month). */
 private const val GAP_DAYS = 50.0
 
-private val RANGES = listOf(30 to "1 M", 90 to "3 M", 180 to "6 M", 365 to "1 J", 0 to "Alles")
+private val RANGES = listOf(7 to "1 W", 30 to "1 M", 90 to "3 M", 180 to "6 M", 365 to "1 J", 0 to "Alles")
 
 /**
  * Long-term trends of one metric, built for a narrow screen.
  *
- * The visible window (1 M, 3 M, 6 M, 1 J or all) is aggregated so that about 15–50 marks cross the screen at any zoom:
- * up to 3 months weekly means ± 1 SD with the daily dots, up to a year weekly means with min–max whiskers,
+ * The visible window (1 W, 1 M, 3 M, 6 M, 1 J or all) is aggregated so that about 15–50 marks cross the screen at any zoom:
+ * up to two weeks single days, up to 3 months weekly means ± 1 SD with the daily dots, up to a year weekly means with min–max whiskers,
  * beyond that monthly means. A minimap of the whole history below the chart shows where the window sits and moves it
- * (tap or drag). Below: linear trend with 95 % CI and a comparison of consecutive blocks (Cohen's d).
+ * (tap or drag). Below: key figures and, from 8 values on, the linear trend with 95 % CI.
  * Items are newest first; windows are counted back from the selected item.
  */
 @Composable
@@ -129,51 +133,36 @@ private fun <T> TrendDetail(
             .sortedBy { it.first }
     }
     val dots = win <= 120
-    val monthly = win > 400
-    val bks = remember(pts, monthly) { buckets(pts, monthly) }
+    val grain = when {
+        win <= 14 -> Grain.DAY
+        win > 400 -> Grain.MONTH
+        else -> Grain.WEEK
+    }
+    val bks = remember(pts, grain) { buckets(pts, grain) }
     val trend = remember(pts) { Stat.trend(pts.map { it.first.toDouble() to it.second }) }
     val desc = remember(pts) { Stat.desc(pts.map { it.second }) }
-    val nBlocks = if (win >= 120) 4 else 3
-    val blockLen = (win / nBlocks).coerceAtLeast(7)
-    val blocks = remember(hist, def, win, back) {
-        (0 until nBlocks).map { b ->
-            Stat.desc(
-                hist.filter { (ref - dayOf(it)).toInt() - back in (b * blockLen) until ((b + 1) * blockLen) }
-                    .mapNotNull { def.get(it)?.takeIf { v -> v.isFinite() } },
-            )
-        }
-    }
     val overview = remember(hist, def) {
-        buckets(hist.mapNotNull { x -> def.get(x)?.takeIf { it.isFinite() }?.let { dayOf(x) to it } }.sortedBy { it.first }, monthly = true)
+        buckets(hist.mapNotNull { x -> def.get(x)?.takeIf { it.isFinite() }?.let { dayOf(x) to it } }.sortedBy { it.first }, grain = Grain.MONTH)
     }
     var cursor by remember(bks) { mutableStateOf<Int?>(null) }
 
-    val info = remember(trend, def) {
-        val sig = trend != null && abs(trend.slope) > 1.96 * trend.se
-        "Linie: Mittel je Woche (bis 1 Jahr) bzw. je Monat. Bis 3 Monate: Punkte = Tageswerte, Band = ±1 SD der Woche. " +
-            "Darüber: feine Striche = Minimum bis Maximum je Woche bzw. Monat. Gestrichelt: linearer Trend.\n\n" +
-            "Zeitfenster: Der kleine Gesamtverlauf unter dem Diagramm zeigt die ganze Historie als Monatsmittel, das helle Fenster darin den " +
-            "gezeigten Ausschnitt. Antippen oder Ziehen verschiebt ihn, „Jetzt“ springt zurück. Im Diagramm liest Tippen oder Ziehen Werte ab.\n\n" +
-            (if (trend == null) "" else
-                (if (sig) "Linearer Trend belegt: 95 %-KI schließt 0 aus. " else "Linearer Trend nicht belegt: 95 %-KI schließt 0 ein. ") +
-                    "OLS auf Tageswerten, Näherung ohne Autokorrelation.\n\n") +
-            "Blöcke: gleich lange Abschnitte rückwärts ab dem Fensterende. Δ und d (Cohen's d, gepoolte SD) gegenüber dem davor liegenden Block; ab |d| ≥ 0,5 farbig."
-    }
+    // one or two sentences about what the metric is (no chart reading help)
+    val info = metricAbout(def)
 
     var infoOpen by remember { mutableStateOf(false) }
     Column(Modifier.fillMaxWidth()) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text("n = ${pts.size}", style = T.stat, color = G.text3, modifier = Modifier.weight(1f))
-            InfoButton(infoOpen, { infoOpen = !infoOpen })
+            if (info.isNotEmpty()) InfoButton(infoOpen, { infoOpen = !infoOpen })
         }
-        InfoPanel(infoOpen, info, Modifier.padding(bottom = G.s2))
+        if (info.isNotEmpty()) InfoPanel(infoOpen, info, Modifier.padding(bottom = G.s2))
 
         // header line, chart (or empty note) and minimap always sit at the same place in the composition,
         // so dragging the minimap through a gap neither jumps nor cancels the gesture
         val c = bks.getOrNull((cursor ?: bks.lastIndex).coerceIn(0, (bks.size - 1).coerceAtLeast(0)))
         Text(
             if (c == null) "${dayText(winStart)}–${dayText(winEnd)} · n 0"
-            else "${if (monthly) monthText(c.from) else "${dayText(c.from)}–${dayText(c.to)}"} · n ${c.n} · Ø ${def.fmt(c.mean)}${c.sd?.let { " ± ${def.fmtSpread(it)}" } ?: ""} ${def.unitLabel}",
+            else "${when (grain) { Grain.MONTH -> monthText(c.from); Grain.DAY -> dayText(c.from); else -> "${dayText(c.from)}–${dayText(c.to)}" }} · n ${c.n} · Ø ${def.fmt(c.mean)}${c.sd?.let { " ± ${def.fmtSpread(it)}" } ?: ""} ${def.unitLabel}",
             style = T.unit, color = if (cursor != null) G.text1 else G.text3, maxLines = 1, overflow = TextOverflow.Ellipsis,
             modifier = Modifier.padding(bottom = G.s2),
         )
@@ -191,15 +180,14 @@ private fun <T> TrendDetail(
                 endBack = (ref - (center + win / 2.0)).roundToInt().coerceIn(0, maxBack); cursor = null
             }
         }
-        if (pts.size < 8) {
+        if (pts.size < 3) {
             Spacer(Modifier.height(G.s3))
-            Text("Trend und Kennzahlen ab 8 Messungen im Zeitraum.", style = T.sm, color = G.text3)
+            Text("Kennzahlen ab 3 Messungen im Zeitraum.", style = T.sm, color = G.text3)
             return@Column
         }
 
         // key figures
         Spacer(Modifier.height(G.s3))
-        val sig = trend != null && abs(trend.slope) > 1.96 * trend.se
         val tone = G.text1
         val row1 = listOf(
             "n" to (desc?.n?.toString() ?: "–"),
@@ -213,7 +201,8 @@ private fun <T> TrendDetail(
             "r" to (trend?.let { Fmt.num(it.r, 2) } ?: "–"),
             "R²" to (trend?.let { Fmt.num(it.r * it.r, 2) } ?: "–"),
         )
-        for ((ri, cells) in listOf(row1, row2).withIndex()) {
+        // the linear trend needs 8 values; shorter windows (1 W) show the key figures only
+        for ((ri, cells) in (if (trend == null) listOf(row1) else listOf(row1, row2)).withIndex()) {
             Row(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
                 for ((k, v) in cells) {
                     Column(Modifier.weight(1f)) {
@@ -221,35 +210,6 @@ private fun <T> TrendDetail(
                         Text(v, style = T.sm.copy(fontSize = 12.sp), color = if (ri == 1 && k.startsWith("Trend")) tone else G.text1, maxLines = 1)
                     }
                 }
-            }
-        }
-
-        // consecutive blocks, newest first
-        Spacer(Modifier.height(G.s3))
-        Box(Modifier.fillMaxWidth().height(1.dp).background(G.hairline))
-        Spacer(Modifier.height(G.s3))
-        Row(Modifier.fillMaxWidth().padding(bottom = 4.dp)) {
-            Label("Ab", Modifier.weight(1.0f))
-            Label("n", Modifier.weight(0.45f))
-            Label("Ø ± SD", Modifier.weight(1.9f))
-            Label("Δ davor", Modifier.weight(1.45f))
-            Label("d", Modifier.weight(0.55f))
-        }
-        val cell = T.unit.copy(fontSize = 11.5.sp)
-        for ((b, ds) in blocks.withIndex()) {
-            val prev: Desc? = blocks.getOrNull(b + 1)
-            val d = if (ds != null && prev != null) Stat.cohenD(ds, prev) else null
-            val delta = if (ds != null && prev != null && ds.n >= 3 && prev.n >= 3) def.fmtDelta(ds.mean - prev.mean) else "–"
-            val start = winEnd - (b + 1) * blockLen + 1
-            Row(Modifier.fillMaxWidth().padding(vertical = 3.dp)) {
-                Text(if (blockLen >= 60) monthText(start) else dayText(start), style = cell, color = G.text2, modifier = Modifier.weight(1.0f), maxLines = 1)
-                Text(ds?.n?.toString() ?: "–", style = cell, color = G.text2, modifier = Modifier.weight(0.45f), maxLines = 1)
-                Text(
-                    if (ds != null && ds.n >= 3) "${def.fmt(ds.mean)} ± ${def.fmtSpread(ds.sd)}" else "–",
-                    style = cell.copy(color = G.text1), modifier = Modifier.weight(1.9f), maxLines = 1, overflow = TextOverflow.Ellipsis,
-                )
-                Text(delta, style = cell.copy(color = G.text1), modifier = Modifier.weight(1.45f), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(d?.let { Fmt.signed(it, 2) } ?: "–", style = cell, color = G.text2, modifier = Modifier.weight(0.55f), maxLines = 1)
             }
         }
     }
@@ -424,10 +384,13 @@ private fun TrendCanvas(
         if (trend != null) {
             val ya = my + trend.slope * (d0 - mx)
             val yb = my + trend.slope * (d1 - mx)
-            drawLine(
-                G.text2, Offset(x(d0.toDouble()), y(ya)), Offset(x(d1.toDouble()), y(yb)), 1.2.dp.toPx(),
-                pathEffect = PathEffect.dashPathEffect(floatArrayOf(8f, 6f)),
-            )
+            // the fitted line can leave the value range of the data: keep it inside the plot area
+            clipRect(left, top, right, bottom) {
+                drawLine(
+                    G.text2, Offset(x(d0.toDouble()), y(ya)), Offset(x(d1.toDouble()), y(yb)), 1.2.dp.toPx(),
+                    pathEffect = PathEffect.dashPathEffect(floatArrayOf(8f, 6f)),
+                )
+            }
         }
         val line = Path()
         val steps = bks.zipWithNext { a, b -> b.day - a.day }.sorted()

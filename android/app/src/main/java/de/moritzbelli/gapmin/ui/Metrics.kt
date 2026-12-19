@@ -32,6 +32,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -413,17 +414,23 @@ fun ZBar(z: Double?, color: Color, modifier: Modifier = Modifier) {
 
 @Composable
 internal fun <T> TrendBlock(def: MetricDef<T>, items: List<T>, selected: Int, base: Baseline?, dateOf: (T) -> String, dayOf: (T) -> Long) {
-    // the last 90 days up to the selected one (not 90 rows, which can span far more time when days are missing)
-    val window = remember(items, selected) {
+    // the last 7, 30 or 90 days up to the selected one (not rows, which can span far more time when days are missing)
+    var range by remember { mutableIntStateOf(90) }
+    val window = remember(items, selected, range) {
         val ref = items.getOrNull(selected)?.let(dayOf)
-        items.drop(selected).filter { ref != null && ref - dayOf(it) < 90 }.reversed()
+        items.drop(selected).filter { ref != null && ref - dayOf(it) < range }.reversed()
     }
+    // a week is read value by value; the 7-day mean only makes sense on longer windows
+    val smooth = if (range <= 14) 1 else 7
     val vals = remember(window, def) { window.map { def.get(it)?.takeIf { v -> v.isFinite() } } }
     val d = remember(vals) { Stat.desc(vals.filterNotNull()) }
-    val reg = remember(window, vals) { Stat.regression(window.zip(vals).mapNotNull { (w, v) -> v?.let { dayOf(w).toDouble() to it } }) }
+    val reg = remember(window, vals, range) {
+        if (range < 30) null else Stat.regression(window.zip(vals).mapNotNull { (w, v) -> v?.let { dayOf(w).toDouble() to it } })
+    }
 
     Column(Modifier.fillMaxWidth().padding(start = G.s1, end = G.s1, bottom = G.s4)) {
-        TrendChart(def, window, vals, base, dateOf)
+        Segmented(listOf(7 to "1 W", 30 to "1 M", 90 to "3 M"), range, { range = it }, Modifier.fillMaxWidth().padding(bottom = G.s3))
+        TrendChart(def, window, vals, base, dateOf, smooth)
         if (d != null) {
             Spacer(Modifier.height(G.s3))
             val cells = buildList {
@@ -455,9 +462,9 @@ internal fun <T> TrendBlock(def: MetricDef<T>, items: List<T>, selected: Int, ba
  * reference limits dashed. Tap or drag to read single values.
  */
 @Composable
-private fun <T> TrendChart(def: MetricDef<T>, window: List<T>, vals: List<Double?>, base: Baseline?, dateOf: (T) -> String) {
+private fun <T> TrendChart(def: MetricDef<T>, window: List<T>, vals: List<Double?>, base: Baseline?, dateOf: (T) -> String, smooth: Int) {
     val measurer = rememberTextMeasurer()
-    val roll = remember(vals) { Stat.rollingMean(vals, 7) }
+    val roll = remember(vals, smooth) { Stat.rollingMean(vals, smooth) }
     var cursor by remember(window) { mutableStateOf<Int?>(null) }
     val reveal = remember(window) { Animatable(0f) }
     LaunchedEffect(window) { reveal.animateTo(1f, tween(G.T_DRAW, easing = G.easeOut)) }
@@ -481,7 +488,7 @@ private fun <T> TrendChart(def: MetricDef<T>, window: List<T>, vals: List<Double
     val c = cursor
     val shown = c ?: (n - 1)
     Text(
-        "${dateOf(window[shown])}  ·  ${def.fmt(vals[shown])} ${def.unitLabel}  ·  Ø7 ${def.fmt(roll[shown])}",
+        "${dateOf(window[shown])}  ·  ${def.fmt(vals[shown])} ${def.unitLabel}" + if (smooth > 1) "  ·  Ø7 ${def.fmt(roll[shown])}" else "",
         style = T.unit, color = if (c != null) G.text1 else G.text3, maxLines = 1, modifier = Modifier.padding(bottom = G.s2),
     )
     Canvas(

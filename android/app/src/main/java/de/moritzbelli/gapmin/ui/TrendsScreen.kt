@@ -20,6 +20,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -255,7 +256,8 @@ private fun HrvGuideCard(days: List<HealthDay>, guide: List<HrvGuideDay>) {
     val g = guide.firstOrNull { it.roll7 != null } ?: return
     val d = days.firstOrNull { it.date == g.date }
     val st = when (g.status) { -1 -> Status.BAD; 1 -> Status.CAUTION; 0 -> Status.GOOD; else -> null }
-    val win = remember(guide) { guide.take(90).reversed() }
+    var range by remember { mutableIntStateOf(90) }
+    val win = remember(guide, range) { guide.take(range).reversed() }
     val from = win.first().epochDay
     val to = win.last().epochDay
     fun ms(x: Double?) = x?.let { exp(it) }
@@ -271,6 +273,8 @@ private fun HrvGuideCard(days: List<HealthDay>, guide: List<HrvGuideDay>) {
             }
         }
         Spacer(Modifier.height(G.s4))
+        Segmented(listOf(7 to "1 W", 30 to "1 M", 90 to "3 M"), range, { range = it }, Modifier.fillMaxWidth())
+        Spacer(Modifier.height(G.s3))
         TimeChart(
             listOf(
                 ChartSeries("Nacht", win.mapNotNull { x -> x.ln?.let { x.epochDay to exp(it) } }, G.text2, line = false, dots = true),

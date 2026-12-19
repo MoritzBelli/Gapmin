@@ -4,6 +4,9 @@ import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.Font
@@ -176,8 +179,13 @@ object T {
     val name = base.copy(fontSize = 12.sp, fontWeight = FontWeight.Normal, color = G.text2, lineHeight = 16.sp, fontFeatureSettings = "")
 }
 
+/** App-wide text enlargement on top of the system font size; only sp is affected, dp layout stays as is. */
+const val TEXT_SCALE = 1.12f
+
 @Composable
 fun GapminTheme(content: @Composable () -> Unit) {
+    val d = LocalDensity.current
+    CompositionLocalProvider(LocalDensity provides Density(d.density, d.fontScale * TEXT_SCALE)) {
     MaterialTheme(
         colorScheme = darkColorScheme(
             primary = G.accent,
@@ -192,4 +200,5 @@ fun GapminTheme(content: @Composable () -> Unit) {
         ),
         content = content,
     )
+    }
 }

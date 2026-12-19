@@ -30,6 +30,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -316,11 +317,14 @@ private fun IndexHistory(state: LongevityState, modifier: Modifier) {
     var view by remember { mutableStateOf(HistView.INDEX) }
     val to = state.day.epochDay
     val hist = state.comparable
-    val from = maxOf(hist.first().epochDay, to - 365)
+    var range by remember { mutableIntStateOf(365) }
+    val from = maxOf(hist.first().epochDay, to - range)
     val win = hist.filter { it.epochDay >= from }
     GCard(modifier.fillMaxWidth()) {
         CardHead("Verlauf", "${win.size} Tage")
         Segmented(HistView.entries.map { it to it.label }, view, { view = it }, Modifier.fillMaxWidth())
+        Spacer(Modifier.height(G.s2))
+        Segmented(listOf(7 to "1 W", 30 to "1 M", 90 to "3 M", 365 to "1 J"), range, { range = it }, Modifier.fillMaxWidth())
         Spacer(Modifier.height(G.s4))
         val series = when (view) {
             HistView.INDEX -> listOf(

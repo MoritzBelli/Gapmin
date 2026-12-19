@@ -362,7 +362,8 @@ private fun IntensityCard(t: TrainingSummary, modifier: Modifier) {
 @Composable
 private fun AerobicCard(t: TrainingSummary, garmin: GarminDaily, modifier: Modifier) {
     val last = t.days.lastOrNull()?.epochDay ?: return
-    val from = last - 180
+    var range by remember { mutableIntStateOf(180) }
+    val from = last - range
     val pts = t.vo2.filter { it.epochDay >= from }.map { it.epochDay to it.value }
     val smooth = remember(pts) { pts.indices.map { i -> pts[i].first to pts.subList(maxOf(0, i - 4), i + 1).map { it.second }.sorted().let { s -> s[s.size / 2] } } }
     val gVo2 = garmin.vo2max.lastOrNull()
@@ -386,6 +387,8 @@ private fun AerobicCard(t: TrainingSummary, garmin: GarminDaily, modifier: Modif
             Text("Fitnessalter (Garmin) ${Fmt.num(garmin.fitnessAge.value)} Jahre", style = T.stat, color = G.text3, modifier = Modifier.padding(top = G.s1))
         }
         Spacer(Modifier.height(G.s4))
+        Segmented(listOf(7 to "1 W", 30 to "1 M", 90 to "3 M", 180 to "6 M"), range, { range = it }, Modifier.fillMaxWidth())
+        Spacer(Modifier.height(G.s3))
         TimeChart(
             listOfNotNull(
                 ChartSeries("Lauf", pts, G.oxygen, line = false, dots = true),
