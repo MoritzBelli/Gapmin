@@ -484,7 +484,7 @@ private fun <T> TrendRow(def: MetricDef<T>, items: List<T>, selected: Int, dayOf
             else Text(z?.let { "z ${Fmt.signed(it, 1)} · üblich" } ?: "Baseline ab 5 Werten", style = T.stat, color = G.text3, maxLines = 1)
         }
         Spacer(Modifier.width(G.s2))
-        Sparkline(spark, def.color, Modifier.width(84.dp).height(30.dp))
+        Sparkline(spark, def.color, Modifier.width(60.dp).height(30.dp))
         Spacer(Modifier.width(G.s3))
         Box(Modifier.width(78.dp), contentAlignment = Alignment.CenterEnd) {
             ValueUnit(def.fmt(latest?.second), def.unitLabel, T.xl.copy(fontSize = 22.sp))

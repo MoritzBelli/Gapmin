@@ -37,7 +37,7 @@ import kotlin.math.cos
 enum class TrackView(val label: String) { TIMELINE("Verlauf"), ROUTE("Strecke") }
 
 /** Low → high effort as one ramp of the heart colour (v3: no rainbow scales). */
-internal val INTENSITY = listOf(G.zone1, G.zone3, G.zone5)
+internal val INTENSITY = listOf(G.mix(G.heart, 0.42f), G.mix(G.heart, 0.70f), G.zone5)
 
 /** Low → high altitude: light grey-teal to the accent #003333. */
 internal val ELEVATION = listOf(Color(0xFFC5D2D2), Color(0xFF5F8080), Color(0xFF003333))
