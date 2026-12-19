@@ -34,6 +34,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import de.moritzbelli.gapmin.core.DayLabel
 import de.moritzbelli.gapmin.core.DaySeries
 import de.moritzbelli.gapmin.core.Fmt
 import de.moritzbelli.gapmin.core.HealthDay
@@ -97,6 +98,8 @@ fun TodayScreen(
     onGoToData: () -> Unit,
     dataVersion: Int = 0,
     onOpenLongevity: () -> Unit = {},
+    label: DayLabel = DayLabel(),
+    onLabel: (String, DayLabel) -> Unit = { _, _ -> },
 ) {
     val d = days.getOrNull(selected)
     // the night that ended on the shown day; for the newest day fall back to the latest recorded night
@@ -178,6 +181,8 @@ fun TodayScreen(
         itemsIndexed(dayRuns, key = { _, r -> "run-${r.id}" }) { i, run ->
             TodayRun(run, onClick = { onOpenRun(run) }, modifier = Modifier.reveal(reveal, "run-${run.id}", 8 + i))
         }
+        // markers of the shown day come last: tick off what the watch cannot see
+        item(key = "labels-$date") { DayLabelsCard(label, { onLabel(date, it) }) }
     }
 }
 

@@ -149,6 +149,15 @@ CREATE TABLE IF NOT EXISTS sleep_nights (
   updated_at       INTEGER
 );
 
+-- Manual markers per local calendar date (see DayLabels): illness, alcohol, travel, number of coffees. No row = no marker.
+CREATE TABLE IF NOT EXISTS day_labels (
+  date    TEXT PRIMARY KEY,           -- YYYY-MM-DD
+  sick    INTEGER NOT NULL DEFAULT 0,
+  alcohol INTEGER NOT NULL DEFAULT 0,
+  travel  INTEGER NOT NULL DEFAULT 0,
+  coffee  INTEGER NOT NULL DEFAULT 0
+);
+
 -- Per-run analysis of the track (RunAnalysis): heart rate histogram, splits, best efforts, efficiency, grade-adjusted pace
 CREATE TABLE IF NOT EXISTS run_metrics (
   activity_id TEXT PRIMARY KEY,

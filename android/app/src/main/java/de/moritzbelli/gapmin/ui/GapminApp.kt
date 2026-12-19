@@ -62,6 +62,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.dp
 import de.moritzbelli.gapmin.Notice
 import de.moritzbelli.gapmin.UiState
+import de.moritzbelli.gapmin.core.DayLabel
 import de.moritzbelli.gapmin.core.DaySeries
 import de.moritzbelli.gapmin.core.ActivityType
 import de.moritzbelli.gapmin.core.TrackSample
@@ -87,6 +88,7 @@ fun GapminApp(
     initialTab: Tab? = null,
     initialRun: String? = null,
     initialLongevity: Boolean = false,
+    onLabel: (String, DayLabel) -> Unit = { _, _ -> },
 ) {
     var tab by rememberSaveable { mutableStateOf(initialTab ?: Tab.TODAY) }
     var openLongevity by rememberSaveable { mutableStateOf(initialLongevity) }
@@ -165,6 +167,8 @@ fun GapminApp(
                                     onGoToData = { tab = Tab.DATA },
                                     dataVersion = state.dataVersion,
                                     onOpenLongevity = { openLongevity = true },
+                                    label = state.days.getOrNull(day)?.date?.let { state.labels[it] } ?: DayLabel(),
+                                    onLabel = onLabel,
                                 )
                                 Tab.RUNS -> RunsScreen(
                                     state.runs, visible, filter, sort, runsMode, state.insights, runsList, bottomPad, shared,

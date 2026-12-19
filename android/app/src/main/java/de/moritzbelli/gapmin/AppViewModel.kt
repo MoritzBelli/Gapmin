@@ -7,6 +7,8 @@ import android.provider.DocumentsContract
 import android.provider.OpenableColumns
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import de.moritzbelli.gapmin.core.DayLabel
+import de.moritzbelli.gapmin.core.DayLabels
 import de.moritzbelli.gapmin.core.DaySeries
 import de.moritzbelli.gapmin.core.Fmt
 import de.moritzbelli.gapmin.core.Health
@@ -59,6 +61,8 @@ data class UiState(
     val profile: Profile = Profile(null, null, null),
     /** Steigt mit jedem Neuladen aus der Datenbank; Ansichten, die selbst nachladen (Tagesdiagramme, Strecken), hängen daran. */
     val dataVersion: Int = 0,
+    /** Manual day markers (sick, alcohol, travel, coffees) by date. */
+    val labels: Map<String, DayLabel> = emptyMap(),
 )
 
 class AppViewModel(app: Application) : AndroidViewModel(app) {
@@ -94,6 +98,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 watchedExport = Repo.getSetting(sql, "export_name").ifEmpty { null },
                 watch = runCatching { Repo.watch(sql) }.getOrNull()?.takeIf { it.level != null },
                 profile = runCatching { Repo.profile(sql) }.getOrDefault(Profile(null, null, null)),
+                labels = runCatching { DayLabels.load(sql) }.getOrDefault(emptyMap()),
             )
         }
         _state.update { s.copy(busy = it.busy, notice = it.notice, dataVersion = it.dataVersion + 1) }
@@ -105,6 +110,12 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     fun daySeries(date: String, onResult: (DaySeries) -> Unit) {
         viewModelScope.launch { onResult(db.use { Health.daySeries(it, date) }) }
+    }
+
+    /** Sets the markers of a day: the screen updates at once, the database follows. */
+    fun setLabel(date: String, label: DayLabel) {
+        _state.update { it.copy(labels = if (label.isEmpty) it.labels - date else it.labels + (date to label)) }
+        viewModelScope.launch { runCatching { db.use { DayLabels.save(it, date, label) } } }
     }
 
     fun dismissNotice() = _state.update { it.copy(notice = null) }
