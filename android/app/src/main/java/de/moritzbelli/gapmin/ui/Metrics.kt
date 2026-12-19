@@ -550,12 +550,12 @@ private fun <T> TrendChart(def: MetricDef<T>, window: List<T>, vals: List<Double
             if (!started) { path.moveTo(x(i), y(v)); started = true } else path.lineTo(x(i), y(v))
         }
         if (started) {
-            drawPath(path, def.color.copy(alpha = 0.18f), style = Stroke(5.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
+            drawPath(path, def.color.copy(alpha = 0.08f), style = Stroke(5.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
             drawPath(path, def.color, style = Stroke(1.6.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
         }
         // selected (= newest in window) value
         vals[n - 1]?.let {
-            drawCircle(def.color.copy(alpha = 0.25f), 6.dp.toPx(), Offset(x(n - 1), y(it)))
+            drawCircle(def.color.copy(alpha = 0.15f), 6.dp.toPx(), Offset(x(n - 1), y(it)))
             drawCircle(def.color, 3.dp.toPx(), Offset(x(n - 1), y(it)))
         }
         // cursor

@@ -396,10 +396,10 @@ private fun TrendCanvas(
         val steps = bks.zipWithNext { a, b -> b.day - a.day }.sorted()
         val maxStep = if (steps.isNotEmpty()) maxOf(steps[steps.size / 2] * 2.5, 10.0) else GAP_DAYS
         bks.forEachIndexed { i, w -> if (i == 0 || w.day - bks[i - 1].day > maxStep) line.moveTo(x(w.day), y(w.mean)) else line.lineTo(x(w.day), y(w.mean)) }
-        drawPath(line, def.color.copy(alpha = 0.18f), style = Stroke(5.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
+        drawPath(line, def.color.copy(alpha = 0.08f), style = Stroke(5.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
         drawPath(line, def.color, style = Stroke(1.6.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
         bks.lastOrNull()?.let {
-            drawCircle(def.color.copy(alpha = 0.25f), 6.dp.toPx(), Offset(x(it.day), y(it.mean)))
+            drawCircle(def.color.copy(alpha = 0.15f), 6.dp.toPx(), Offset(x(it.day), y(it.mean)))
             drawCircle(def.color, 3.dp.toPx(), Offset(x(it.day), y(it.mean)))
         }
         cursor?.let { bks.getOrNull(it) }?.let { w ->

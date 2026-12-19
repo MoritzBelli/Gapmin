@@ -39,8 +39,8 @@ enum class TrackView(val label: String) { TIMELINE("Verlauf"), ROUTE("Strecke") 
 /** Low → high effort as one ramp of the heart colour (v3: no rainbow scales). */
 internal val INTENSITY = listOf(G.zone1, G.zone3, G.zone5)
 
-/** Low → high altitude: dark slate to near white. */
-internal val ELEVATION = listOf(Color(0xFF3B4658), Color(0xFF8A97AA), Color(0xFFF2F4F7))
+/** Low → high altitude: light grey-teal to the accent #003333. */
+internal val ELEVATION = listOf(Color(0xFFC5D2D2), Color(0xFF5F8080), Color(0xFF003333))
 
 private fun ramp(stops: List<Color>, f: Float): Color {
     val x = f.coerceIn(0f, 1f) * (stops.size - 1)

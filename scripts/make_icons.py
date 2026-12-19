@@ -11,11 +11,11 @@ ROOT = Path(__file__).resolve().parent.parent
 RES = ROOT / "android/app/src/main/res"
 FAVICON = ROOT / "web/public/favicon.svg"
 
-BG = "#0B0D12"
-STRAP = "#1A1E27"
-CASE = "#2A303C"
-MINT = "#2EF2C9"
-LIME = "#B6FF3B"
+BG = "#003333"
+STRAP = "#0D4444"
+CASE = "#1F5C5C"
+MINT = "#F2F7F6"
+LIME = "#8CC9BA"
 
 # Artwork in a 512 x 512 design space: round watch with strap stubs, an open G inside
 # whose crossbar points to the core (data comes home, nothing leaves the device).

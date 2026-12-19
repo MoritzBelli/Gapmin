@@ -14,7 +14,7 @@
 - **Wertung:** reserviert (gut `#0AAC23`, Achtung `#FBB315`, ernst `#F18A59`, kritisch `#DC3C3D`) und nur als `StatusPill`
   (Symbol + Wort). Nie als Schriftfarbe einer Zahl oder eines Urteils, nie als Linie. Abweichungen innerhalb ±1 SD bleiben neutral
   (`zStatus`).
-- `text2` 72 %, `text3` 52 % Weiß (≥ 4,5 : 1). Volt nur für aktiv, Fokus, Haupt-Knopf und den Jetzt-Strich.
+- `text2` 72 %, `text3` 58 % Tinte (≥ 4,5 : 1). Der Akzent nur für aktiv, Fokus, Haupt-Knopf und den Jetzt-Strich.
 
 ### Schrift (v3)
 Zahl (Inter Light), Text (Inter), Instrument (JetBrains Mono). Mono nur für Abschnittstitel (Großbuchstaben), Achsen (10 sp) und
@@ -31,7 +31,7 @@ Konzept mit Mockups: Projekt-Dokument `claude/design-konzept-v3.md`. Die folgend
 
 ## v2-Grundlage („Instrument“)
 
-Extrem modern, minimalistisch, komplett dunkel, wissenschaftlich. Die Daten sind der Inhalt, die Oberfläche tritt zurück.
+Modern, minimalistisch, hell (v4), wissenschaftlich. Die Daten sind der Inhalt, die Oberfläche tritt zurück.
 v2 (0.4): rahmenlose Flächen, Monospace als „Instrumentenschicht“ für Beschriftungen, Achsen und Statistik, Bildschirmtitel,
 gestaffelte Einblendungen, zählende Kennzahlen, ein 24-Stunden-Chronogramm als Startbild.
 Alle Werte stehen in der App in [`ui/Theme.kt`](../android/app/src/main/java/de/moritzbelli/gapmin/ui/Theme.kt) (`G` für Farben, Abstände, Radien, Bewegung, `T` für Schrift), in der Web-Version als CSS-Variablen in [`web/src/styles/tokens.css`](../web/src/styles/tokens.css). Neue Komponenten verwenden **nur** diese Tokens, keine freien Hex-Werte, Abstände oder Zeiten.
@@ -39,7 +39,7 @@ Alle Werte stehen in der App in [`ui/Theme.kt`](../android/app/src/main/java/de/
 ## Prinzipien
 
 1. **Daten zuerst.** Farbe ist für Daten reserviert. Die Oberfläche selbst ist schwarz, weiß und grau.
-2. **Eine Akzentfarbe.** `--accent` (Volt-Gelb) nur für Marke, Fokus und aktive Auswahl. Nie für Diagramme.
+2. **Eine Akzentfarbe.** `--accent` (Tiefes Petrol `#003333`) nur für Marke, Fokus und aktive Auswahl. Nie für Diagramme.
 3. **Ruhe durch Weglassen.** Keine Rahmen um Karten, keine Schatten-Stapel, keine Verläufe auf Flächen, keine Icons ohne Funktion. Gruppen entstehen durch eine leicht hellere Fläche (`panel`) und Abstand. Glow gibt es nur an Datenlinien.
 4. **Große Zahlen, leichte Schrift.** Kennzahlen sind das Gestaltungselement: groß, `--fw-light`, tabellarische Ziffern, Einheit klein und gedimmt.
 5. **Bewegung erklärt.** Animation zeigt, woher etwas kommt (Kachel → Detail), nie Dekoration. Weich, kurz, abschaltbar (`prefers-reduced-motion`).
@@ -53,12 +53,12 @@ Alle Werte stehen in der App in [`ui/Theme.kt`](../android/app/src/main/java/de/
 
 | Rolle | Token | Verwendung |
 |---|---|---|
-| Hintergrund | `--bg` `#060708` | Fast-Schwarz, OLED-freundlich |
+| Hintergrund | `--bg` `#F3F5F5` | Leichtes Off-White; Karten sind weiß (`#FFFFFF`), Tönungen aus Tinte `#0B1F1F` statt Weiß-Alpha |
 | Flächen | `panel`, `--surface-1/2/3` | `panel` (3,4 %) für Karten und Kacheln ohne Rahmen; 3 / 5 / 8 % = Ebene 1 / Spur / aktiv |
 | Linien | `--hairline`, `--hairline-strong` | 1-px-Trenner und Konturen |
 | Text | `--text-1/2/3` | Werte / Sekundär / Labels und Einheiten |
 | Akzent | `--accent` | Fokus, aktiver Zustand, Marke |
-| Lauftypen | `--run-*` | Neon-Kategoriefarben, einzige satte Farben der App |
+| Lauftypen | `--run-*` | gedämpfte Kategoriefarben, auf Weiß lesbar (v4: keine Neonfarben mehr) |
 | Glow | `--glow-strength` | Halo unter Datenlinien (0,45, Hover 0,85) |
 | HF-Zonen | `--zone-1 … --zone-5` | sequentiell kühl → heiß |
 | Messgrößen | `heart`, `hrvColor`, `battery`, `activity`, `oxygen`, `breath`, `sleepColor` | eine Farbe pro physiologischer Größe (Punkt, Linie, Band) |
@@ -134,3 +134,7 @@ Zahlen: Einheit als `ValueUnit` klein und gedimmt. Formatierung immer `de-DE` (K
 - Baselines (z. B. HRV-Normalbereich) als gedimmtes Band hinter der Linie.
 - Trends immer mit Bezug: Wert, Differenz zur Baseline (`--good`/`--bad`), Zeitraum.
 - Langzeitverläufe: gleitender bzw. Wochen-/Monatsmittel als Hauptlinie, Tageswerte als Punkte in `--text-3` nur bei kurzen Fenstern (≤ 120 Tage), sonst Min–Max-Striche je Abschnitt. Immer mit Minimap, sobald die Historie länger ist als das Fenster.
+
+
+## v4: helles Design (19.12.2026)
+Native App (`ui/Theme.kt`): helle Oberfläche, Akzent `#003333`, Text in Tinte `#0B1F1F`, Karten weiß auf `#F3F5F5`, Statusleiste und Navigationsleiste hell. Die Datenfarben sind gedämpft und halten auf Weiß etwa 3 : 1; Halos um Linien sind schwächer. Die Hypsometrie-Rampe der Strecken läuft von hellem Grau-Petrol zu `#003333`. Das App-Icon ist petrolfarben (`scripts/make_icons.py`). Die Web-App (`web/src/styles/tokens.css`) ist noch dunkel und nicht angepasst; die Abschnitte oben, die von „dunkel“ ausgehen, gelten dort weiter.

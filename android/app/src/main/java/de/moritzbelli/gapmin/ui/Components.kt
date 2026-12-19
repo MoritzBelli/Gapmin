@@ -309,8 +309,8 @@ fun RouteShape(
                 val p = progress.value
                 val drawn = if (p >= 1f) path else seg.also { it.reset(); measure.getSegment(0f, measure.length * p, it, true) }
                 // halo: two wide translucent passes under the crisp line
-                drawPath(drawn, color.copy(alpha = 0.10f * glow / G.GLOW), style = Stroke(sw * 7, cap = StrokeCap.Round, join = StrokeJoin.Round))
-                drawPath(drawn, color.copy(alpha = 0.22f * glow / G.GLOW), style = Stroke(sw * 3.2f, cap = StrokeCap.Round, join = StrokeJoin.Round))
+                drawPath(drawn, color.copy(alpha = 0.05f * glow / G.GLOW), style = Stroke(sw * 7, cap = StrokeCap.Round, join = StrokeJoin.Round))
+                drawPath(drawn, color.copy(alpha = 0.10f * glow / G.GLOW), style = Stroke(sw * 3.2f, cap = StrokeCap.Round, join = StrokeJoin.Round))
                 drawPath(drawn, color, style = Stroke(sw, cap = StrokeCap.Round, join = StrokeJoin.Round))
                 if (p >= 1f) {
                     drawCircle(color, radius = sw * 1.6f, center = pts.last())

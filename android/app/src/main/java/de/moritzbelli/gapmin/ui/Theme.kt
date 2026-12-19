@@ -2,7 +2,7 @@ package de.moritzbelli.gapmin.ui
 
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.platform.LocalDensity
@@ -20,59 +20,64 @@ import de.moritzbelli.gapmin.core.ActivityType
 import de.moritzbelli.gapmin.core.RunCategory
 
 /**
- * Gapmin design tokens (docs/DESIGN.md), the native counterpart of web/src/styles/tokens.css.
+ * Gapmin design tokens (docs/DESIGN.md, v4: light theme with the accent #003333).
  * New components use only these values.
  */
 object G {
-    // Surfaces: near-black base, elevation by white alpha (OLED-friendly)
-    val bg = Color(0xFF060708)
-    val surface1 = Color.White.copy(alpha = 0.028f)
-    /** Panel surface (no frame). */
-    val panel = Color.White.copy(alpha = 0.034f)
-    val surface2 = Color.White.copy(alpha = 0.05f)
-    val surface3 = Color.White.copy(alpha = 0.08f)
-    val surfaceSolid = Color(0xFF101113)
+    // v4 light theme: a quiet off-white base, white panels, ink-tinted tints instead of white alpha.
+    // One accent (#003333, deep teal), no neon: data colours are calm mid-tones that hold 3 : 1 on white.
+    /** Ink of the interface: deep teal-black, the base of text and tints. */
+    private val ink = Color(0xFF0B1F1F)
+
+    // Surfaces
+    val bg = Color(0xFFF3F5F5)
+    val surface1 = ink.copy(alpha = 0.025f)
+    /** Panel surface (no frame): white on the off-white base. */
+    val panel = Color.White
+    val surface2 = ink.copy(alpha = 0.045f)
+    val surface3 = ink.copy(alpha = 0.075f)
+    val surfaceSolid = Color.White
     /** Opaque panel colour, for rings around markers drawn on a panel. */
-    val panelSolid = Color(0xFF0F1012)
-    val hairline = Color.White.copy(alpha = 0.07f)
-    val hairlineStrong = Color.White.copy(alpha = 0.14f)
+    val panelSolid = Color.White
+    val hairline = ink.copy(alpha = 0.08f)
+    val hairlineStrong = ink.copy(alpha = 0.16f)
 
     // Text
-    val text1 = Color(0xFFF4F5F6)
-    val text2 = Color(0xFFF4F5F6).copy(alpha = 0.72f)
-    /** 52 % white: ≥ 4,5 : 1 on the panels (v3, was 36 %). */
-    val text3 = Color(0xFFF4F5F6).copy(alpha = 0.52f)
+    val text1 = ink
+    val text2 = ink.copy(alpha = 0.72f)
+    /** 58 % ink: about 4,6 : 1 on the white panels. */
+    val text3 = ink.copy(alpha = 0.58f)
 
     // Accent: exactly one brand colour (focus, active, selection)
-    val accent = Color(0xFFD4FF3A)
-    val accentSoft = Color(0xFFD4FF3A).copy(alpha = 0.12f)
-    val onAccent = Color(0xFF0B0C0D)
+    val accent = Color(0xFF003333)
+    val accentSoft = Color(0xFF003333).copy(alpha = 0.08f)
+    val onAccent = Color.White
 
-    // Data colours
-    val runEasy = Color(0xFF4ADE80)
-    val runRecovery = Color(0xFF2EE6D0)
-    val runLong = Color(0xFF60A5FA)
-    val runTempo = Color(0xFFFB923C)
-    val runIntervals = Color(0xFFF472B6)
-    val runTrail = Color(0xFFFACC15)
+    // Data colours (run types): calm, desaturated, readable on white
+    val runEasy = Color(0xFF4F8F6B)
+    val runRecovery = Color(0xFF5B9AA0)
+    val runLong = Color(0xFF4A78B5)
+    val runTempo = Color(0xFFC27A3A)
+    val runIntervals = Color(0xFFB5578A)
+    val runTrail = Color(0xFFA08C2E)
     const val GLOW = 0.45f
 
-    // Identity colours, one per measured quantity (DESIGN.md v3). The four day channels (heart, stress, Body Battery,
-    // steps) pass the colour-vision checks pairwise on the panel surface. Text never takes these colours.
-    val heart = Color(0xFFF0587A)
-    val stress = Color(0xFFCF9010)
-    val battery = Color(0xFF00A5A0)
-    val activity = Color(0xFF3A86F0)
-    val hrvColor = Color(0xFF9887EF)
-    val sleepColor = Color(0xFF6A4CE2)
-    val oxygen = Color(0xFF60A5FA)
-    val breath = Color(0xFF5EEAD4)
+    // Identity colours, one per measured quantity (DESIGN.md). The four day channels (heart, stress, Body Battery,
+    // steps) stay distinguishable pairwise on white. Text never takes these colours.
+    val heart = Color(0xFFE0476C)
+    val stress = Color(0xFFB87A00)
+    val battery = Color(0xFF00908B)
+    val activity = Color(0xFF2F72D8)
+    val hrvColor = Color(0xFF7B6AD8)
+    val sleepColor = Color(0xFF5B3FD0)
+    val oxygen = Color(0xFF3F8AE0)
+    val breath = Color(0xFF2FA79A)
 
-    // Sleep stages: colour and height in the hypnogram (awake is ochre, no longer the stress orange)
-    val stageDeep = Color(0xFF6A4CE2)
-    val stageLight = Color(0xFF338CED)
-    val stageRem = Color(0xFFD96BC4)
-    val stageAwake = Color(0xFFBF8E2F)
+    // Sleep stages: colour and height in the hypnogram
+    val stageDeep = Color(0xFF5B3FD0)
+    val stageLight = Color(0xFF3A82D6)
+    val stageRem = Color(0xFFC455AE)
+    val stageAwake = Color(0xFFB07F1F)
 
     /** Stress categories as one hue, quantity by strength (rest → high). */
     val stressRest = mix(stress, 0.30f)
@@ -88,10 +93,10 @@ object G {
     val zone5 = heart
 
     // Assessment (reserved): only as a pill or dot next to a word, never as the colour of a number or a verdict text.
-    val good = Color(0xFF0AAC23)
-    val bad = Color(0xFFDC3C3D)
+    val good = Color(0xFF1E9E3A)
+    val bad = Color(0xFFD43B3B)
     /** Serious (between caution and bad). */
-    val serious = Color(0xFFF18A59)
+    val serious = Color(0xFFE07A3F)
 
     // Space (4 dp grid)
     val s1 = 4.dp; val s2 = 8.dp; val s3 = 12.dp; val s4 = 16.dp
@@ -101,11 +106,11 @@ object G {
     val rSm = 10.dp; val rMd = 16.dp; val rLg = 26.dp
 
     /** Training-load series. */
-    val fitness = Color(0xFF3A86F0)
-    val fatigue = Color(0xFFE24D8B)
+    val fitness = Color(0xFF2F72D8)
+    val fatigue = Color(0xFFD2457F)
     /** Form (TSB) line; its bars diverge fitness ↔ fatigue around a grey middle. */
-    val form = Color(0xFFF4F5F6)
-    val caution = Color(0xFFFBB315)
+    val form = ink
+    val caution = Color(0xFFE5A00D)
 
     // Motion
     val easeOut = CubicBezierEasing(0.22f, 1f, 0.36f, 1f)
@@ -137,7 +142,7 @@ object G {
     fun scoreColor(s: Double?) = if (s == null) surface3 else sleepColor
 
     /** Solid step of a colour on the panel surface (`f` = 0 surface … 1 full colour). */
-    fun mix(c: Color, f: Float): Color = androidx.compose.ui.graphics.lerp(Color(0xFF101113), c, f)
+    fun mix(c: Color, f: Float): Color = androidx.compose.ui.graphics.lerp(Color.White, c, f)
 }
 
 val Inter = FontFamily(
@@ -187,7 +192,7 @@ fun GapminTheme(content: @Composable () -> Unit) {
     val d = LocalDensity.current
     CompositionLocalProvider(LocalDensity provides Density(d.density, d.fontScale * TEXT_SCALE)) {
     MaterialTheme(
-        colorScheme = darkColorScheme(
+        colorScheme = lightColorScheme(
             primary = G.accent,
             onPrimary = G.onAccent,
             background = G.bg,
