@@ -1,5 +1,7 @@
 package de.moritzbelli.gapmin.core
 
+import java.time.Instant
+import java.time.ZoneId
 import kotlin.math.abs
 import kotlin.math.atan2
 import kotlin.math.cos
@@ -38,6 +40,8 @@ data class NightMetrics(
     val deepFirstHalfShare: Double?,
     val remSecondHalfShare: Double?,
     val segments: List<Segment>,
+    /** Pauses between two recordings of one night (awake, not recorded); they are part of [segments] as awake. */
+    val breaks: List<Segment> = emptyList(),
 )
 
 data class NightPhysiology(
@@ -69,15 +73,81 @@ data class ScoreResult(
 )
 
 object Sleep {
-    /** Split stage events into sleep sessions (gap > 4 h starts a new one). */
-    fun splitSessions(events: List<StageEvent>, maxGapS: Long = 4 * 3600): List<List<StageEvent>> {
-        val out = ArrayList<MutableList<StageEvent>>()
+    /** Recordings less than this apart (in seconds) belong to the same night; further apart, the later one is a nap. */
+    const val JOIN_GAP_S = 2 * 3600L
+    /** Without a sleep-start event a stage sample further than this after the previous one cannot be told from a long stage. */
+    private const val NO_EVENT_GAP_S = 3 * 3600L
+    private const val START_EVENT_MAX_S = 3 * 3600L
+
+    /** A night needs at least this much sleep and span; anything shorter that is left over is a nap. */
+    const val NIGHT_MIN_TST_MIN = 120.0
+    const val NIGHT_MIN_SPAN_S = 3 * 3600L
+    const val NAP_MIN_TST_MIN = 15.0
+
+    /** A nap makes up for half of its sleep (at most 120 min of it), but only up to a night of 8 h. */
+    private const val NAP_CREDIT = 0.5
+    private const val NAP_CREDIT_MAX_MIN = 120.0
+    private const val NAP_FILL_TO_MIN = 480.0
+
+    /** One uninterrupted recording of the watch: its sleep-start event (if known) and the stage samples up to its end. */
+    class SleepBlock(val start: Long?, val events: List<StageEvent>) {
+        /** Where the first known interval begins: the start event, else the first sample (its own interval is unknown). */
+        val from: Long get() = start ?: events.first().ts
+        val to: Long get() = events.last().ts
+    }
+
+    /**
+     * Stage samples of one device → recordings. A new recording begins where the watch logged a sleep-start event between two
+     * samples; without events a gap longer than [NO_EVENT_GAP_S] has to do (a shorter one cannot be told from a long stage).
+     */
+    fun splitBlocks(events: List<StageEvent>, starts: List<Long> = emptyList()): List<SleepBlock> {
+        val groups = ArrayList<MutableList<StageEvent>>()
         for (e in events.sortedBy { it.ts }) {
+            val cur = groups.lastOrNull()
+            val prev = cur?.last()
+            if (cur == null || prev == null || e.ts - prev.ts > NO_EVENT_GAP_S || starts.any { it > prev.ts && it < e.ts }) {
+                groups.add(mutableListOf(e))
+            } else {
+                cur.add(e)
+            }
+        }
+        return groups.mapIndexed { i, g ->
+            val first = g.first().ts
+            val after = groups.getOrNull(i - 1)?.last()?.ts ?: Long.MIN_VALUE
+            SleepBlock(starts.lastOrNull { it <= first && first - it <= START_EVENT_MAX_S && it > after }, g)
+        }
+    }
+
+    /** Recordings at most `maxGapS` apart form one session (one night, or one nap). */
+    fun groupBlocks(blocks: List<SleepBlock>, maxGapS: Long = JOIN_GAP_S): List<List<SleepBlock>> {
+        val out = ArrayList<MutableList<SleepBlock>>()
+        for (b in blocks.sortedBy { it.from }) {
             val cur = out.lastOrNull()
-            if (cur == null || e.ts - cur.last().ts > maxGapS) out.add(mutableListOf(e)) else cur.add(e)
+            if (cur == null || b.from - cur.last().to > maxGapS) out.add(mutableListOf(b)) else cur.add(b)
         }
         return out
     }
+
+    /**
+     * Local date a session belongs to: the day it ends. Per such day the longest session that qualifies as a night is the
+     * night (the later one on a tie); every other session with enough sleep is a nap of that day.
+     */
+    fun <T> splitNightsAndNaps(items: List<T>, zone: ZoneId, metrics: (T) -> NightMetrics): Pair<List<T>, List<T>> {
+        fun day(t: T) = Instant.ofEpochSecond(metrics(t).wake).atZone(zone).toLocalDate()
+        fun isNight(t: T) = metrics(t).let { it.tstMin >= NIGHT_MIN_TST_MIN && it.out - it.bed >= NIGHT_MIN_SPAN_S }
+        val nights = ArrayList<T>()
+        val naps = ArrayList<T>()
+        for ((_, same) in items.groupBy { day(it) }) {
+            val night = same.filter { isNight(it) }.maxWithOrNull(compareBy<T>({ metrics(it).tstMin }, { metrics(it).wake }))
+            if (night != null) nights.add(night)
+            for (t in same) if (t !== night && metrics(t).tstMin >= NAP_MIN_TST_MIN) naps.add(t)
+        }
+        return nights to naps
+    }
+
+    /** Minutes of a night that naps of the same day make up for (see [NAP_CREDIT]). */
+    fun napCreditMin(tstMin: Double, napMin: Double): Double =
+        if (napMin <= 0 || tstMin >= NAP_FILL_TO_MIN) 0.0 else min(NAP_CREDIT * min(napMin, NAP_CREDIT_MAX_MIN), NAP_FILL_TO_MIN - tstMin)
 
     /**
      * Stage samples → contiguous segments. Garmin (as stored by Gadgetbridge) stamps a stage sample at the END of the stage:
@@ -102,9 +172,34 @@ object Sleep {
     private fun minutes(s: Long) = s / 60.0
     private fun minutes(s: Double) = s / 60.0
 
-    /** Metrics of one sleep session; `start` is the sleep-start event of the watch (if any). */
-    fun nightMetrics(events: List<StageEvent>, start: Long? = null): NightMetrics? {
-        val segs = toSegments(events, start)
+    /** Metrics of one recording; `start` is the sleep-start event of the watch (if any). */
+    fun nightMetrics(events: List<StageEvent>, start: Long? = null): NightMetrics? = metricsOf(toSegments(events, start))
+
+    /**
+     * Metrics of a session of one or more recordings. The pause between two recordings is time awake (the watch records no
+     * stages then), so it counts as waking after sleep onset and lowers the efficiency.
+     */
+    fun sessionMetrics(blocks: List<SleepBlock>): NightMetrics? {
+        val segs = ArrayList<Segment>()
+        val breaks = ArrayList<Segment>()
+        for (b in blocks.sortedBy { it.from }) {
+            val part = toSegments(b.events, b.start)
+            if (part.isEmpty()) continue
+            val last = segs.lastOrNull()
+            if (last != null && part.first().start > last.end) {
+                val gap = Segment(last.end, part.first().start, Stage.AWAKE)
+                breaks.add(gap)
+                if (last.stage == Stage.AWAKE) last.end = gap.end else segs.add(Segment(gap.start, gap.end, Stage.AWAKE))
+            }
+            for (x in part) {
+                val l = segs.lastOrNull()
+                if (l != null && l.stage == x.stage && l.end == x.start) l.end = x.end else segs.add(Segment(x.start, x.end, x.stage))
+            }
+        }
+        return metricsOf(segs, breaks)
+    }
+
+    private fun metricsOf(segs: List<Segment>, breaks: List<Segment> = emptyList()): NightMetrics? {
         val sleepSegs = segs.filter { isSleep(it.stage) }
         if (sleepSegs.isEmpty()) return null
         val bed = segs.first().start
@@ -157,6 +252,7 @@ object Sleep {
             deepFirstHalfShare = share(Stage.DEEP, true),
             remSecondHalfShare = share(Stage.REM, false),
             segments = segs,
+            breaks = breaks,
         )
     }
 
@@ -232,6 +328,8 @@ object Sleep {
         val deepMin: Double, val lightMin: Double, val remMin: Double,
         val hrvAvg: Double?, val hrAvg: Double?, val stressAvg: Double?, val respAvg: Double?, val spo2Avg: Double?,
         val regularityNights: Int, val regularitySpread: Double?, val b: Baselines,
+        /** Sleep of naps on the same day (min), partly credited to the duration. */
+        val napMin: Double = 0.0,
     )
 
     /** z of ln(nightly HRV) against the personal 28-night baseline (needs 7 nights). */
@@ -246,7 +344,7 @@ object Sleep {
     fun parts(x: PartInput): List<PartScore> {
         val personal = x.b.nights >= 7
         // no plateaus: 100 only at the optimum, the thresholds from the literature sit around 80 to 90 points
-        val duration = interp(x.tstMin / 60, 4.0 to 0.0, 5.0 to 30.0, 6.0 to 60.0, 7.0 to 82.0, 7.5 to 90.0, 8.0 to 96.0, 8.5 to 100.0, 9.0 to 98.0, 10.0 to 88.0, 11.0 to 75.0, 12.0 to 65.0)
+        val duration = interp((x.tstMin + napCreditMin(x.tstMin, x.napMin)) / 60, 4.0 to 0.0, 5.0 to 30.0, 6.0 to 60.0, 7.0 to 82.0, 7.5 to 90.0, 8.0 to 96.0, 8.5 to 100.0, 9.0 to 98.0, 10.0 to 88.0, 11.0 to 75.0, 12.0 to 65.0)
 
         val z = hrvZ(x.hrvAvg, x.b)
         val hrv = when {
@@ -298,18 +396,20 @@ object Sleep {
         return out
     }
 
-    fun scoreNight(m: NightMetrics, p: NightPhysiology, b: Baselines, r: Regularity): ScoreResult {
+    fun scoreNight(m: NightMetrics, p: NightPhysiology, b: Baselines, r: Regularity, napMin: Double = 0.0): ScoreResult {
         val ps = parts(
             PartInput(
                 m.tstMin, m.efficiency, m.wasoMin, m.awakeningsLong, m.solMin, m.deepMin, m.lightMin, m.remMin,
-                p.hrvAvg, p.hrAvg, p.stressAvg, p.respAvg, p.spo2Avg, r.nights, r.spreadMin, b,
+                p.hrvAvg, p.hrAvg, p.stressAvg, p.respAvg, p.spo2Avg, r.nights, r.spreadMin, b, napMin,
             ),
         )
         val components = componentScores(ps)
         val personal = b.nights >= 7
 
         val notes = HashMap<Component, String>()
-        notes[Component.DURATION] = if (m.tstMin < 420) "Kurz geschlafen (${fmtH(m.tstMin)})" else "Lang geschlafen (${fmtH(m.tstMin)})"
+        val credit = napCreditMin(m.tstMin, napMin)
+        notes[Component.DURATION] = (if (m.tstMin < 420) "Kurz geschlafen (${fmtH(m.tstMin)})" else "Lang geschlafen (${fmtH(m.tstMin)})") +
+            (if (credit >= 1) ", Nickerchen gleicht ${credit.roundToInt()} min aus" else "")
         notes[Component.CONTINUITY] = when {
             m.wasoMin > 20 -> "${m.wasoMin.roundToInt()} min wach nach dem Einschlafen"
             m.awakeningsLong > 1 -> "${m.awakeningsLong}× länger wach"

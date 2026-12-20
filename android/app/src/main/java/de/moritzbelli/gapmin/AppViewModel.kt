@@ -20,6 +20,7 @@ import de.moritzbelli.gapmin.core.RunAnalysis
 import de.moritzbelli.gapmin.core.Repo
 import de.moritzbelli.gapmin.core.SleepJob
 import de.moritzbelli.gapmin.core.RunSummary
+import de.moritzbelli.gapmin.core.SleepNap
 import de.moritzbelli.gapmin.core.SleepNight
 import de.moritzbelli.gapmin.core.Stats
 import de.moritzbelli.gapmin.core.WatchInfo
@@ -45,6 +46,8 @@ data class UiState(
     val loaded: Boolean = false,
     val runs: List<RunSummary> = emptyList(),
     val nights: List<SleepNight> = emptyList(),
+    /** Sleep outside the night (second recording more than 2 h later, short sleep), by day it ends. */
+    val naps: List<SleepNap> = emptyList(),
     val days: List<HealthDay> = emptyList(),
     /** Training load, run analyses, HRV guidance, sleep regularity, Garmin export values (core/Insights). */
     val insights: Insights = Insights(),
@@ -89,6 +92,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 loaded = true,
                 runs = Repo.listRuns(sql),
                 nights = nights,
+                naps = runCatching { Repo.listNaps(sql) }.getOrDefault(emptyList()),
                 days = days,
                 insights = runCatching { Insights.compute(sql, days, nights) }.getOrDefault(Insights()),
                 stats = Repo.stats(sql),

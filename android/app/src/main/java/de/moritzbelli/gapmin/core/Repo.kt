@@ -62,6 +62,24 @@ data class SleepNight(
     val provisional: Boolean,
     /** Garmin's assessment of the night: sub-scores (0–100) and stress, awakenings, restless (see GadgetbridgeImport.SLEEP_STATS). */
     val garmin: Map<String, Double> = emptyMap(),
+    /** Sleep of naps on the same day (min) that counted towards the duration score, see Sleep.napCreditMin. */
+    val napMin: Double = 0.0,
+    /** Pauses between the recordings of the night (offset, duration in min from bed time); they show as awake in the hypnogram. */
+    val breaks: List<HypnoBreak> = emptyList(),
+)
+
+data class HypnoBreak(val offsetMin: Int, val durMin: Int)
+
+/** Sleep outside the night of its day: a second recording more than 2 h after the night, or one too short for a night. */
+data class SleepNap(
+    val id: String,
+    /** Local day it ends; belongs to the night with the same date. */
+    val date: String,
+    val bedTs: Long, val onsetTs: Long, val wakeTs: Long, val outTs: Long,
+    val tibMin: Double, val tstMin: Double, val wasoMin: Double, val efficiency: Double,
+    val deepMin: Double, val lightMin: Double, val remMin: Double, val awakeMin: Double,
+    val hrAvg: Double?, val hrvAvg: Double?, val stressAvg: Double?,
+    val hypnogram: List<HypnoSeg>,
 )
 
 /** The watch: battery level with its course and the drain since the last charge. */
@@ -188,9 +206,34 @@ object Repo {
                 label = d["label"] as? String ?: "",
                 provisional = d["provisional"] as? Boolean ?: false,
                 garmin = d["garmin"].asMap()?.mapNotNull { (k, v) -> v.asDouble()?.let { k to it } }?.toMap() ?: emptyMap(),
+                napMin = d["napMin"].asDouble() ?: 0.0,
+                breaks = d["breaks"].asList()?.mapNotNull { s ->
+                    val l = s.asList() ?: return@mapNotNull null
+                    HypnoBreak(l[0].asDouble()?.toInt() ?: 0, l[1].asDouble()?.toInt() ?: 0)
+                } ?: emptyList(),
             )
         }
     }
+
+    fun listNaps(db: Sql, limit: Int = 3650): List<SleepNap> =
+        db.query(
+            """SELECT id, date, bed_ts, onset_ts, wake_ts, out_ts, tib_min, tst_min, waso_min, efficiency, deep_min, light_min, rem_min,
+              awake_min, hr_avg, hrv_avg, stress_avg, details FROM sleep_naps ORDER BY onset_ts DESC LIMIT ?""",
+            listOf(limit),
+        ).map { r ->
+            val d = Json.parse(r[17].str()).asMap() ?: emptyMap()
+            SleepNap(
+                id = r[0].str()!!, date = r[1].str()!!,
+                bedTs = r[2].lng() ?: 0, onsetTs = r[3].lng() ?: 0, wakeTs = r[4].lng() ?: 0, outTs = r[5].lng() ?: 0,
+                tibMin = r[6].num() ?: 0.0, tstMin = r[7].num() ?: 0.0, wasoMin = r[8].num() ?: 0.0, efficiency = r[9].num() ?: 0.0,
+                deepMin = r[10].num() ?: 0.0, lightMin = r[11].num() ?: 0.0, remMin = r[12].num() ?: 0.0, awakeMin = r[13].num() ?: 0.0,
+                hrAvg = r[14].num(), hrvAvg = r[15].num(), stressAvg = r[16].num(),
+                hypnogram = d["hypnogram"].asList()?.mapNotNull { s ->
+                    val l = s.asList() ?: return@mapNotNull null
+                    HypnoSeg(l[0].asDouble()?.toInt() ?: 0, l[1].asDouble()?.toInt() ?: 0, l[2].asDouble()?.toInt() ?: 0)
+                } ?: emptyList(),
+            )
+        }
 
     fun stats(db: Sql) = Stats(
         activities = db.one("SELECT COUNT(*) FROM activities").lng()?.toInt() ?: 0,

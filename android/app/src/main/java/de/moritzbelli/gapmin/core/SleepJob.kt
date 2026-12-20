@@ -10,12 +10,11 @@ import kotlin.math.sqrt
 
 /** Compute `sleep_nights` from stored samples (see Sleep for the maths). */
 object SleepJob {
-    private const val MIN_NIGHT_S = 3 * 3600L
     private const val BASELINE_NIGHTS = 28
     /** Personal baselines use the nights of the last 28 days, the regularity the nights of the last 7 days. */
     private const val BASELINE_DAYS = 28L
     private const val REGULARITY_DAYS = 7L
-    /** A sleep-start event at most this long before the first stage sample opens the night. */
+    /** A sleep-start event at most this long before the first stage sample opens a recording (see Sleep.splitBlocks). */
     private const val START_EVENT_MAX_S = 3 * 3600L
 
     data class Clock(val date: String, val minutes: Double)
@@ -33,7 +32,32 @@ object SleepJob {
         db.query("SELECT ts, hr FROM minute_samples WHERE hr IS NOT NULL AND ts BETWEEN ? AND ? ORDER BY ts", listOf(a, b))
             .map { r -> Sample(r[0].lng()!!, r[1].num()!!) }
 
-    /** Recompute all nights whose events start at or after `fromTs` (minus a day of context). Returns count. */
+    private fun physioInput(db: Sql, m: NightMetrics) = Sleep.PhysioInput(
+        hr = minuteHr(db, m.onset, m.wake),
+        hrDay = minuteHr(db, m.bed - 14 * 3600, m.bed - 2 * 3600),
+        hrv = samples(db, "hrv", m.bed, m.out),
+        stress = samples(db, "stress", m.onset, m.wake),
+        resp = samples(db, "respiration", m.onset, m.wake),
+        spo2 = samples(db, "spo2", m.bed, m.out),
+        bb = samples(db, "body_battery", m.bed - 3600, m.out + 3600),
+    )
+
+    /** Sleep of the naps that end on the local day `night` (min), from `sleep_naps`. */
+    fun napMinutes(db: Sql, night: String, device: String?): Double =
+        db.one("SELECT COALESCE(SUM(tst_min), 0) FROM sleep_naps WHERE date = ? AND device_id IS ?", listOf(night, device)).num() ?: 0.0
+
+    private class Session(val device: String, val m: NightMetrics)
+
+    private fun hypnogramOf(m: NightMetrics) = hypnogramOf(m.segments, m.bed)
+
+    /**
+     * Recompute all nights whose events start at or after `fromTs` (minus a day of context). Returns count of nights.
+     *
+     * The watch records a night in one or more recordings (it ends one when you get up, and starts another when you fall
+     * asleep again). Recordings at most 2 h apart are one session; the pause counts as time awake. Per local day the longest
+     * session that can be a night is the night, every other session is a nap (`sleep_naps`, own hypnogram), and the naps of
+     * a day count towards the duration score of its night (Sleep.napCreditMin).
+     */
     fun recompute(db: Sql, fromTs: Long = 0, zone: ZoneId = ZoneId.systemDefault()): Int {
         val start = fromTs - 36 * 3600
         // one stream per device, so two watches never mix into one night
@@ -41,13 +65,17 @@ object SleepJob {
             .groupBy({ it[0].str() ?: "" }, { StageEvent(it[1].lng()!!, it[2].num()!!.toInt()) })
         val starts = db.query("SELECT device_id, ts FROM metric_samples WHERE metric = 'sleep_event' AND value = 0 AND ts >= ? ORDER BY ts", listOf(start - START_EVENT_MAX_S))
             .groupBy({ it[0].str() ?: "" }, { it[1].lng()!! })
-        val sessions = byDevice.flatMap { (device, events) ->
-            val st = starts[device].orEmpty()
-            Sleep.splitSessions(events).filter { it.last().ts - it.first().ts >= MIN_NIGHT_S }.map { ev ->
-                val first = ev.first().ts
-                Triple(device, ev, st.lastOrNull { it <= first && first - it <= START_EVENT_MAX_S })
-            }
-        }.sortedBy { it.second.first().ts }
+        val nightSessions = ArrayList<Session>()
+        val napSessions = ArrayList<Session>()
+        for ((device, events) in byDevice) {
+            val all = Sleep.groupBlocks(Sleep.splitBlocks(events, starts[device].orEmpty()))
+                .mapNotNull { g -> Sleep.sessionMetrics(g)?.let { Session(device, it) } }
+            val (n, p) = Sleep.splitNightsAndNaps(all, zone) { it.m }
+            nightSessions.addAll(n)
+            napSessions.addAll(p)
+        }
+        nightSessions.sortBy { it.m.onset }
+        napSessions.sortBy { it.m.onset }
 
         val upsert = db.prepare(
             """INSERT OR REPLACE INTO sleep_nights (
@@ -60,23 +88,16 @@ object SleepJob {
         var count = 0
         try {
             db.transaction {
-                for ((device, ev, sleepStart) in sessions) {
-                    val m = Sleep.nightMetrics(ev, sleepStart) ?: continue
-                    if (m.tstMin < 120) continue
+                // naps first: they count towards the score of the night of their day
+                for (device in byDevice.keys) db.exec("DELETE FROM sleep_naps WHERE device_id = ? AND onset_ts >= ?", listOf(device, start))
+                for (nap in napSessions) writeNap(db, nap.device, nap.m, zone)
+                for (session in nightSessions) {
+                    val device = session.device
+                    val m = session.m
                     val night = localClock(m.wake, zone).date
 
-                    val p = Sleep.nightPhysiology(
-                        m,
-                        Sleep.PhysioInput(
-                            hr = minuteHr(db, m.onset, m.wake),
-                            hrDay = minuteHr(db, m.bed - 14 * 3600, m.bed - 2 * 3600),
-                            hrv = samples(db, "hrv", m.bed, m.out),
-                            stress = samples(db, "stress", m.onset, m.wake),
-                            resp = samples(db, "respiration", m.onset, m.wake),
-                            spo2 = samples(db, "spo2", m.bed, m.out),
-                            bb = samples(db, "body_battery", m.bed - 3600, m.out + 3600),
-                        ),
-                    )
+                    val p = Sleep.nightPhysiology(m, physioInput(db, m))
+                    val napMin = napMinutes(db, night, device)
 
                     // Personal baselines from the previous nights (computed earlier in this loop or in past imports)
                     val prev = previousNights(db, night)
@@ -103,7 +124,7 @@ object SleepJob {
                     var mid = localClock(m.onset + (m.wake - m.onset) / 2, zone).minutes
                     if (mid > 720) mid -= 1440 // e.g. 23:30 → -30
 
-                    val r = Sleep.scoreNight(m, p, b, Regularity(onsets.size, spread, mid))
+                    val r = Sleep.scoreNight(m, p, b, Regularity(onsets.size, spread, mid), napMin)
                     val garmin = samples(db, "garmin_sleep_score", m.wake - 3 * 3600, m.wake + 8 * 3600).firstOrNull()?.value
                     // Garmin's own assessment of the night (sub-scores, awakenings, restless moments), stored with the wake-up
                     val garminDetails = linkedMapOf<String, Double>()
@@ -116,6 +137,9 @@ object SleepJob {
                         "hypnogram" to m.segments.map {
                             listOf(((it.start - m.bed) / 60.0).roundToLong(), ((it.end - it.start) / 60.0).roundToLong(), it.stage)
                         },
+                        // pauses between the recordings of this night (already awake time in the hypnogram) and naps of its day
+                        "breaks" to m.breaks.map { listOf(((it.start - m.bed) / 60.0).roundToLong(), ((it.end - it.start) / 60.0).roundToLong()) },
+                        "napMin" to napMin,
                         "remLatencyMin" to m.remLatencyMin,
                         "deepFirstHalfShare" to m.deepFirstHalfShare,
                         "remSecondHalfShare" to m.remSecondHalfShare,
@@ -151,6 +175,26 @@ object SleepJob {
             upsert.close()
         }
         return count
+    }
+
+    /** Stores one nap (see Sleep.splitNightsAndNaps); `date` is the local day it ends. */
+    private fun writeNap(db: Sql, device: String, m: NightMetrics, zone: ZoneId) {
+        val p = Sleep.nightPhysiology(m, physioInput(db, m))
+        val details = linkedMapOf(
+            "hypnogram" to hypnogramOf(m),
+            "breaks" to m.breaks.map { listOf(((it.start - m.bed) / 60.0).roundToLong(), ((it.end - it.start) / 60.0).roundToLong()) },
+            "physiology" to linkedMapOf("hrAvg" to p.hrAvg, "hrMin" to p.hrMin, "hrvAvg" to p.hrvAvg, "stressAvg" to p.stressAvg, "respAvg" to p.respAvg),
+        )
+        db.exec(
+            """INSERT OR REPLACE INTO sleep_naps (id, date, device_id, bed_ts, onset_ts, wake_ts, out_ts, tib_min, tst_min, waso_min,
+              efficiency, deep_min, light_min, rem_min, awake_min, hr_avg, hrv_avg, stress_avg, details, updated_at)
+              VALUES (${List(20) { "?" }.joinToString(",")})""",
+            listOf(
+                "$device:${m.onset}", localClock(m.wake, zone).date, device, m.bed, m.onset, m.wake, m.out, m.tibMin, m.tstMin, m.wasoMin,
+                m.efficiency, m.deepMin, m.lightMin, m.remMin, m.awakeMin, p.hrAvg, p.hrvAvg, p.stressAvg, Json.write(details),
+                System.currentTimeMillis() / 1000,
+            ),
+        )
     }
 
     private fun meanSd(xs: List<Double>): Pair<Double?, Double?> {
@@ -201,12 +245,14 @@ object SleepJob {
                 val spread = if (so != null && sw != null) (so + sw) / 2 else null
                 var mid = localClock(onset + (wake - onset) / 2, zone).minutes
                 if (mid > 720) mid -= 1440
-                val r = Sleep.scoreNight(m, p, b, Regularity(onsets.size, spread, mid))
+                val napMin = napMinutes(db, night, x[1].str())
+                val r = Sleep.scoreNight(m, p, b, Regularity(onsets.size, spread, mid), napMin)
 
                 val details = Json.parse(x[17].str()).asMap().orEmpty().entries.associateTo(linkedMapOf<Any?, Any?>()) { it.key to it.value }
                 details["factors"] = r.factors
                 details["label"] = r.label
                 details["provisional"] = r.provisional
+                details["napMin"] = napMin
                 details["baselines"] = linkedMapOf(
                     "nights" to b.nights, "lnHrvMean" to b.lnHrvMean, "lnHrvSd" to b.lnHrvSd, "hrMean" to b.hrMean, "respMean" to b.respMean,
                 )
@@ -391,8 +437,10 @@ object SleepJob {
                     var mid = localClock(m.onset + (m.wake - m.onset) / 2, zone).minutes
                     if (mid > 720) mid -= 1440
 
-                    val r = Sleep.scoreNight(m, p, b, Regularity(onsets.size, spread, mid))
+                    val napMin = napMinutes(db, x.night, device)
+                    val r = Sleep.scoreNight(m, p, b, Regularity(onsets.size, spread, mid), napMin)
                     val details = linkedMapOf(
+                        "napMin" to napMin,
                         "hypnogram" to hypnogramOf(x.levels, x.startTs),
                         "physiology" to linkedMapOf(
                             "hrvAvg" to p.hrvAvg, "stressAvg" to p.stressAvg, "respAvg" to p.respAvg, "respMin" to p.respMin, "respMax" to p.respMax,

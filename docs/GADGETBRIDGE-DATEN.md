@@ -97,6 +97,13 @@ Schlafdateien rechnet `SleepJob.recompute` wie Gadgetbridge-Nächte, die Schlafs
 - `GARMIN_SLEEP_STATS_SAMPLE` (Zeitstempel ms, beim Aufwachen): `SLEEP_SCORE` und Garmins Teilwerte (0–100: Dauer, Qualität,
   Erholung, Tief, Leicht, REM, Wachzeit, Unterbrechungen, Unruhe), `AWAKENINGS_COUNT`, `AVERAGE_STRESS_DURING_SLEEP`.
 - `GARMIN_SLEEP_RESTLESS_MOMENTS_SAMPLE`: Anzahl unruhiger Momente pro Nacht.
+- **Mehrere Aufzeichnungen pro Nacht (ab v0.10.0):** Steht Schlaf in zwei Blöcken, gehört der zweite zu einem eigenen Schlafstart-Ereignis
+  (`EVENT 74`, Typ 0 zwischen zwei Phasen-Samples). Gapmin trennt die Aufzeichnungen dort (ohne Ereignis nur bei Lücken > 3 h).
+  Liegen sie höchstens 2 h auseinander, sind sie **eine Nacht**: die Pause zählt als Wachzeit (WASO, Effizienz, Hypnogramm). Sonst ist
+  pro Tag (Datum des Aufwachens) die längste Sitzung (≥ 120 min Schlaf, ≥ 3 h Dauer) die Nacht, alle anderen ab 15 min Schlaf sind
+  **Nickerchen** (`sleep_naps`, eigenes Hypnogramm). Vorher überschrieb der zweite Block die erste Zeile (`sleep_nights.night` ist der
+  Schlüssel). Ob die Uhr Nickerchen als Phasen-Samples in der Datenbank ablegt, ist an echten Daten zu prüfen.
+  Ein Nickerchen gleicht die Hälfte seiner Dauer (max. 60 min) im Dauer-Anteil des Scores aus, höchstens bis 8 h (`Sleep.napCreditMin`).
 - „Wach“ der Uhr = Wachzeit zwischen Einschlafen und letztem Aufwachen (WASO), nicht alle Wachminuten im Bett.
   Garmin zählt Aufwachphasen erst ab einigen Minuten (Gapmins „> 5 min“ stimmt mit Garmin überein).
 

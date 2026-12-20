@@ -8,7 +8,7 @@ package de.moritzbelli.gapmin.core
  * durations in seconds unless the column name says otherwise (`*_min`).
  */
 object Schema {
-    const val VERSION = 8
+    const val VERSION = 9
 
     val SQL = """
 CREATE TABLE IF NOT EXISTS meta (
@@ -149,6 +149,32 @@ CREATE TABLE IF NOT EXISTS sleep_nights (
   updated_at       INTEGER
 );
 
+-- Sleep outside the night of its day (SleepJob, Sleep.splitNightsAndNaps): a session that ends the same local day as the night
+-- but starts more than 2 h after the night's last recording, or a session too short for a night
+CREATE TABLE IF NOT EXISTS sleep_naps (
+  id        TEXT PRIMARY KEY,       -- "<device>:<onset_ts>"
+  date      TEXT NOT NULL,          -- local date of waking up, as in sleep_nights.night
+  device_id TEXT,
+  bed_ts    INTEGER,
+  onset_ts  INTEGER,
+  wake_ts   INTEGER,
+  out_ts    INTEGER,
+  tib_min   REAL,
+  tst_min   REAL,
+  waso_min  REAL,
+  efficiency REAL,
+  deep_min  REAL,
+  light_min REAL,
+  rem_min   REAL,
+  awake_min REAL,
+  hr_avg    REAL,
+  hrv_avg   REAL,
+  stress_avg REAL,
+  details   TEXT,                   -- JSON: hypnogram, physiology
+  updated_at INTEGER
+);
+CREATE INDEX IF NOT EXISTS sleep_naps_date ON sleep_naps(date);
+
 -- Manual markers per local calendar date (see DayLabels): illness, alcohol, travel, number of coffees. No row = no marker.
 CREATE TABLE IF NOT EXISTS day_labels (
   date    TEXT PRIMARY KEY,           -- YYYY-MM-DD
@@ -177,6 +203,7 @@ CREATE TABLE IF NOT EXISTS run_metrics (
         if (old != null && old < 6) upgradeTo4(db) // versions 5 and 6 changed the counting again: read again as well
         if (old != null && old < 7) upgradeTo7(db)
         if (old != null && old < 8) SleepJob.rescore(db) // version 8: new calibration of the sleep score
+        if (old != null && old < 9) SleepJob.recompute(db, 0) // version 9: several recordings per night, naps (sleep_naps)
         db.exec("INSERT OR REPLACE INTO meta (key, value) VALUES ('schema_version', ?)", listOf(VERSION.toString()))
     }
 
