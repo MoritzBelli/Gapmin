@@ -25,6 +25,8 @@ object Stage {
     const val LIGHT = 2
     const val DEEP = 3
     const val REM = 4
+    /** Asleep, stage unknown: naps from the watch and confirmed estimates have only a start and an end. */
+    const val ASLEEP = 5
 }
 
 data class StageEvent(val ts: Long, val stage: Int)
@@ -118,6 +120,12 @@ object Sleep {
         }
     }
 
+    /** Sleep of which only start and end are known, as a block of [Stage.ASLEEP] (one sample per hour, see `maxSegS` of [toSegments]). */
+    fun unstagedBlock(start: Long, end: Long): SleepBlock {
+        val ts = generateSequence(start + 3600) { it + 3600 }.takeWhile { it < end }.toList() + end
+        return SleepBlock(start, ts.map { StageEvent(it, Stage.ASLEEP) })
+    }
+
     /** Recordings at most `maxGapS` apart form one session (one night, or one nap). */
     fun groupBlocks(blocks: List<SleepBlock>, maxGapS: Long = JOIN_GAP_S): List<List<SleepBlock>> {
         val out = ArrayList<MutableList<SleepBlock>>()
@@ -161,14 +169,14 @@ object Sleep {
             val b = events[i].ts
             val a = if (i > 0) events[i - 1].ts else start?.takeIf { it < b } ?: continue
             val stage = events[i].stage
-            if (b - a > maxSegS || stage !in Stage.AWAKE..Stage.REM) continue
+            if (b - a > maxSegS || stage !in Stage.AWAKE..Stage.ASLEEP) continue
             val prev = segs.lastOrNull()
             if (prev != null && prev.stage == stage && prev.end == a) prev.end = b else segs.add(Segment(a, b, stage))
         }
         return segs
     }
 
-    private fun isSleep(s: Int) = s == Stage.LIGHT || s == Stage.DEEP || s == Stage.REM
+    private fun isSleep(s: Int) = s == Stage.LIGHT || s == Stage.DEEP || s == Stage.REM || s == Stage.ASLEEP
     private fun minutes(s: Long) = s / 60.0
     private fun minutes(s: Double) = s / 60.0
 
@@ -207,7 +215,7 @@ object Sleep {
         val onset = sleepSegs.first().start
         val wake = sleepSegs.last().end
 
-        var deep = 0L; var light = 0L; var rem = 0L; var awake = 0L; var waso = 0L
+        var deep = 0L; var light = 0L; var rem = 0L; var asleep = 0L; var awake = 0L; var waso = 0L
         var awakenings = 0; var awakeningsLong = 0
         for (s in segs) {
             val d = s.end - s.start
@@ -215,6 +223,7 @@ object Sleep {
                 Stage.DEEP -> deep += d
                 Stage.LIGHT -> light += d
                 Stage.REM -> rem += d
+                Stage.ASLEEP -> asleep += d
                 else -> {
                     awake += d
                     if (s.start >= onset && s.end <= wake) {
@@ -225,7 +234,7 @@ object Sleep {
                 }
             }
         }
-        val tst = deep + light + rem
+        val tst = deep + light + rem + asleep
         // time in bed without the unknown gaps (no data), so they do not count as lost sleep
         val tib = tst + awake
         val mid = onset + (wake - onset) / 2.0
@@ -359,7 +368,10 @@ object Sleep {
         }
         val stress = x.stressAvg?.let { interp(it, 5.0 to 100.0, 10.0 to 92.0, 15.0 to 82.0, 25.0 to 50.0, 40.0 to 0.0) }
 
-        fun pct(v: Double) = if (x.tstMin > 0) v / x.tstMin * 100 else 0.0
+        // shares of the sleep with known stages (all of it, unless a part without stages was added)
+        val staged = x.deepMin + x.lightMin + x.remMin
+        val unstaged = staged <= 0 && x.tstMin > 0
+        fun pct(v: Double) = if (staged > 0) v / staged * 100 else 0.0
 
         val reg = if (x.regularityNights >= 3 && x.regularitySpread != null) {
             interp(x.regularitySpread, 0.0 to 100.0, 30.0 to 88.0, 45.0 to 76.0, 60.0 to 64.0, 90.0 to 38.0, 120.0 to 15.0, 150.0 to 0.0)
@@ -382,8 +394,8 @@ object Sleep {
             PartScore(Component.RECOVERY, "hrv", "HRV, ln RMSSD (z)", 0.5, hrv),
             PartScore(Component.RECOVERY, "hr", "Schlafpuls (Δ zum Mittel)", 0.3, hr),
             PartScore(Component.RECOVERY, "stress", "Stress im Schlaf", 0.2, stress),
-            PartScore(Component.STAGES, "deep", "Tiefschlaf-Anteil", 0.5, interp(pct(x.deepMin), 5.0 to 0.0, 10.0 to 55.0, 16.0 to 85.0, 21.0 to 100.0, 26.0 to 95.0, 40.0 to 65.0)),
-            PartScore(Component.STAGES, "rem", "REM-Anteil", 0.5, interp(pct(x.remMin), 5.0 to 0.0, 10.0 to 40.0, 15.0 to 72.0, 20.0 to 90.0, 24.0 to 100.0, 30.0 to 92.0, 41.0 to 30.0)),
+            PartScore(Component.STAGES, "deep", "Tiefschlaf-Anteil", 0.5, if (unstaged) null else interp(pct(x.deepMin), 5.0 to 0.0, 10.0 to 55.0, 16.0 to 85.0, 21.0 to 100.0, 26.0 to 95.0, 40.0 to 65.0)),
+            PartScore(Component.STAGES, "rem", "REM-Anteil", 0.5, if (unstaged) null else interp(pct(x.remMin), 5.0 to 0.0, 10.0 to 40.0, 15.0 to 72.0, 20.0 to 90.0, 24.0 to 100.0, 30.0 to 92.0, 41.0 to 30.0)),
             PartScore(Component.REGULARITY, "reg", "Streuung Einschlaf-/Aufwachzeit", 1.0, reg),
             PartScore(Component.BREATHING, "resp", "Atemfrequenz", 0.6, resp),
             PartScore(Component.BREATHING, "spo2", "SpO2", 0.4, spo2),
@@ -425,8 +437,9 @@ object Sleep {
         if (notes[Component.RECOVERY] == null) {
             notes[Component.RECOVERY] = p.stressAvg?.let { "Stress im Schlaf ${it.roundToInt()}" } ?: "Erholung"
         }
-        val deepPct = if (m.tstMin > 0) m.deepMin / m.tstMin * 100 else 0.0
-        val remPct = if (m.tstMin > 0) m.remMin / m.tstMin * 100 else 0.0
+        val staged = m.deepMin + m.lightMin + m.remMin
+        val deepPct = if (staged > 0) m.deepMin / staged * 100 else 0.0
+        val remPct = if (staged > 0) m.remMin / staged * 100 else 0.0
         notes[Component.STAGES] = when {
             deepPct < 13 -> "Wenig Tiefschlaf (${deepPct.roundToInt()} %)"
             remPct < 18 -> "Wenig REM-Schlaf (${remPct.roundToInt()} %)"

@@ -20,6 +20,8 @@ import de.moritzbelli.gapmin.core.RunAnalysis
 import de.moritzbelli.gapmin.core.Repo
 import de.moritzbelli.gapmin.core.SleepJob
 import de.moritzbelli.gapmin.core.RunSummary
+import de.moritzbelli.gapmin.core.PossibleSleep
+import de.moritzbelli.gapmin.core.SleepEstimate
 import de.moritzbelli.gapmin.core.SleepNap
 import de.moritzbelli.gapmin.core.SleepNight
 import de.moritzbelli.gapmin.core.Stats
@@ -48,6 +50,8 @@ data class UiState(
     val nights: List<SleepNight> = emptyList(),
     /** Sleep outside the night (second recording more than 2 h later, short sleep), by day it ends. */
     val naps: List<SleepNap> = emptyList(),
+    /** Sleep the watch missed, as a question to the user (see SleepEstimate). */
+    val possibleSleep: List<PossibleSleep> = emptyList(),
     val days: List<HealthDay> = emptyList(),
     /** Training load, run analyses, HRV guidance, sleep regularity, Garmin export values (core/Insights). */
     val insights: Insights = Insights(),
@@ -93,6 +97,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 runs = Repo.listRuns(sql),
                 nights = nights,
                 naps = runCatching { Repo.listNaps(sql) }.getOrDefault(emptyList()),
+                possibleSleep = runCatching { SleepEstimate.list(sql) }.getOrDefault(emptyList()),
                 days = days,
                 insights = runCatching { Insights.compute(sql, days, nights) }.getOrDefault(Insights()),
                 stats = Repo.stats(sql),
@@ -120,6 +125,16 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun setLabel(date: String, label: DayLabel) {
         _state.update { it.copy(labels = if (label.isEmpty) it.labels - date else it.labels + (date to label)) }
         viewModelScope.launch { runCatching { db.use { DayLabels.save(it, date, label) } } }
+    }
+
+    /** Antwort auf „war das Schlaf?“: Nächte ab dort werden neu berechnet. */
+    fun decideSleep(x: PossibleSleep, status: Int) {
+        _state.update { s -> s.copy(possibleSleep = s.possibleSleep.map { if (it.deviceId == x.deviceId && it.startTs == x.startTs) it.copy(status = status) else it }) }
+        viewModelScope.launch {
+            runCatching { db.use { SleepEstimate.decide(it, x.deviceId, x.startTs, status) } }
+                .onFailure { _state.update { s -> s.copy(notice = Notice(false, "Schlaf konnte nicht neu berechnet werden")) } }
+            refresh()
+        }
     }
 
     fun dismissNotice() = _state.update { it.copy(notice = null) }

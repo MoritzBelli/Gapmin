@@ -50,13 +50,25 @@ Stand: 26.11.2026. Ziel: ein nächtlicher Gesamtscore 0–100 (ähnlich Garmin),
 
 ### 1.9 Rhythmus über mehrere Nächte (ergänzt 27.11.2026)
 Diese Maße fließen **nicht** in den GSS ein, sie stehen in der Karte „Rhythmus“ (`core/Rhythm.kt`).
-- **Sleep Regularity Index (SRI, Phillips et al. 2017):** Wahrscheinlichkeit, zu zwei Zeitpunkten im Abstand von 24 h im selben Zustand (Schlaf oder wach) zu sein, skaliert auf −100 bis 100. Gapmin rechnet über 7 Tage (Mittag bis Mittag) in 5-Minuten-Epochen, Schlaf = Leicht-, Tief- und REM-Phasen des Hypnogramms (ohne Verlauf: Einschlafen bis Aufwachen). Tage ohne Aufzeichnung fallen heraus, mindestens 4 Tagespaare. Nickerchen erfasst die Uhr nicht, sie zählen als wach.
+- **Sleep Regularity Index (SRI, Phillips et al. 2017):** Wahrscheinlichkeit, zu zwei Zeitpunkten im Abstand von 24 h im selben Zustand (Schlaf oder wach) zu sein, skaliert auf −100 bis 100. Gapmin rechnet über 7 Tage (Mittag bis Mittag) in 5-Minuten-Epochen, Schlaf = Leicht-, Tief- und REM-Phasen des Hypnogramms (ohne Verlauf: Einschlafen bis Aufwachen). Tage ohne Aufzeichnung fallen heraus, mindestens 4 Tagespaare. Nickerchen zählen dabei als wach.
 - **Windred et al. 2024** (UK Biobank, n ≈ 61 000, Beschleunigungsmessung): Median-SRI 81,0 (IQR 73,8–86,3). Regelmäßigerer Schlaf ging mit 20–48 % niedrigerer Gesamtsterblichkeit einher und sagte sie besser vorher als die Schlafdauer. Gapmin ordnet den eigenen SRI in diese Verteilung ein (unteres Quartil, mittlere Hälfte, oberes Quartil). Die Kohorte war im Mittel 63 Jahre alt.
 - **Social Jetlag (Wittmann et al. 2006):** |Schlafmitte freier Tage − Schlafmitte der Arbeitstage|, nach MCTQ-Logik: Nächte vor freien Tagen enden am Samstag oder Sonntag. Gapmin nutzt die letzten 28 Nächte (mind. 2 freie, 3 Arbeitsnächte). Mehr als 1 h war mit höherem BMI assoziiert (Roenneberg et al. 2012).
 - **Chronotyp MSFsc (Roenneberg et al. 2004):** Schlafmitte freier Tage, um den Nachholschlaf korrigiert: MSFsc = MSF − (SDf − SDweek)/2, wenn freie Nächte länger sind (SDweek = (5·SDw + 2·SDf)/7).
 - **Schlafbilanz:** Σ (TST − 7 h) der letzten 7 Nächte, mit 7 h als AASM-Mindestempfehlung (Watson et al. 2015). Chronische Verkürzung summiert sich in der Leistungsfähigkeit (Van Dongen et al. 2003).
 - **Streuung der Schlafdauer:** SD der TST über 7 Nächte. Höhere Nacht-zu-Nacht-Variabilität ist mit schlechterer psychischer und körperlicher Gesundheit assoziiert (Bei et al. 2016, Review).
 - Darstellung: SRI mit Bereichsskala (IQR der UK Biobank als Band), Kennzahlen, Schlaffenster der letzten 21 Nächte (18–12 Uhr, freie Nächte farbig) und der SRI je Nacht im Langzeittrend und in den Kennzahlen.
+
+### 1.10 Von der Uhr übersehener Schlaf (ergänzt 30.12.2026)
+`core/SleepEstimate.kt` sucht nach Schlaf ohne Aufzeichnung (Nickerchen, eine Hälfte einer geteilten Nacht).
+- **Grundlage:** Schlaf lässt sich allein aus dem Puls an einer personenbezogenen Schwelle erkennen (Sci Rep 2022, 12:7956,
+  doi 10.1038/s41598-022-11792-7). Handgelenkgeräte erkennen Schlaf aber viel besser als Wachsein: über 90 % Sensitivität bei nur
+  29–52 % Spezifität (Schyvens et al. 2025, doi 10.1093/sleepadvances/zpaf021). Ruhiges Liegen wird also leicht für Schlaf gehalten.
+- **Regel:** mindestens 20 min ohne Schritte (Unterbrechungen bis 5 min erlaubt), Puls (gleitender Median, 5 min) höchstens
+  Schlafpuls + 40 % des Abstands zum wachen Ruhepuls, Stress im Mittel ≤ 25 (Garmins Ruhebereich), Body Battery sinkt nicht, mehr
+  als 20 min Abstand zu jeder Aufzeichnung. Schlafpuls = Mittel der letzten 28 Nächte (mind. 5), wacher Ruhepuls = Median der
+  schrittfreien Minuten außerhalb des Schlafs.
+- **Alle Zahlen sind selbst gewählt** und nur an künstlichen Daten geprüft. Deshalb fragt Gapmin nach: Offene und verworfene Funde
+  ändern weder Nacht noch Score, bestätigte zählen wie eine Aufzeichnung ohne Phasen (bis 2 h Abstand Teil der Nacht, sonst Nickerchen).
 
 ### 1.8 Ergänzend: Matthew Walker, „Das große Buch vom Schlaf“ (2017/2018)
 Das Buch dient nur als **Zusatzinformation** für Erklärtexte, nicht als Grundlage der Gewichtung:

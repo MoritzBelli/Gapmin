@@ -35,7 +35,7 @@ object Rhythm {
     /** Sleep intervals (unix s) of a night: the sleep stages of the hypnogram, or onset–wake if only totals exist. */
     fun sleepIntervals(n: SleepNight): List<LongArray> {
         if (n.hypnogram.isEmpty()) return if (n.wakeTs > n.onsetTs) listOf(longArrayOf(n.onsetTs, n.wakeTs)) else emptyList()
-        return n.hypnogram.filter { it.stage == Stage.LIGHT || it.stage == Stage.DEEP || it.stage == Stage.REM }
+        return n.hypnogram.filter { it.stage == Stage.LIGHT || it.stage == Stage.DEEP || it.stage == Stage.REM || it.stage == Stage.ASLEEP }
             .map { longArrayOf(n.bedTs + it.offsetMin * 60L, n.bedTs + (it.offsetMin + it.durMin) * 60L) }
     }
 

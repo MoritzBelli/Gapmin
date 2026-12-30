@@ -66,7 +66,10 @@ data class SleepNight(
     val napMin: Double = 0.0,
     /** Pauses between the recordings of the night (offset, duration in min from bed time); they show as awake in the hypnogram. */
     val breaks: List<HypnoBreak> = emptyList(),
-)
+) {
+    /** Sleep of the night without known stages (a nap of the watch or a confirmed estimate that belongs to the night). */
+    val unstagedMin: Double get() = hypnogram.filter { it.stage == Stage.ASLEEP }.sumOf { it.durMin }.toDouble()
+}
 
 data class HypnoBreak(val offsetMin: Int, val durMin: Int)
 
@@ -80,6 +83,8 @@ data class SleepNap(
     val deepMin: Double, val lightMin: Double, val remMin: Double, val awakeMin: Double,
     val hrAvg: Double?, val hrvAvg: Double?, val stressAvg: Double?,
     val hypnogram: List<HypnoSeg>,
+    /** SleepJob.SOURCE_WATCH or SOURCE_CONFIRMED if the nap has no stages of its own, else null. */
+    val source: String? = null,
 )
 
 /** The watch: battery level with its course and the drain since the last charge. */
@@ -232,6 +237,7 @@ object Repo {
                     val l = s.asList() ?: return@mapNotNull null
                     HypnoSeg(l[0].asDouble()?.toInt() ?: 0, l[1].asDouble()?.toInt() ?: 0, l[2].asDouble()?.toInt() ?: 0)
                 } ?: emptyList(),
+                source = d["source"].str(),
             )
         }
 

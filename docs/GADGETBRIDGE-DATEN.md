@@ -102,8 +102,16 @@ Schlafdateien rechnet `SleepJob.recompute` wie Gadgetbridge-Nächte, die Schlafs
   Liegen sie höchstens 2 h auseinander, sind sie **eine Nacht**: die Pause zählt als Wachzeit (WASO, Effizienz, Hypnogramm). Sonst ist
   pro Tag (Datum des Aufwachens) die längste Sitzung (≥ 120 min Schlaf, ≥ 3 h Dauer) die Nacht, alle anderen ab 15 min Schlaf sind
   **Nickerchen** (`sleep_naps`, eigenes Hypnogramm). Vorher überschrieb der zweite Block die erste Zeile (`sleep_nights.night` ist der
-  Schlüssel). Ob die Uhr Nickerchen als Phasen-Samples in der Datenbank ablegt, ist an echten Daten zu prüfen.
+  Schlüssel).
   Ein Nickerchen gleicht die Hälfte seiner Dauer (max. 60 min) im Dauer-Anteil des Scores aus, höchstens bis 8 h (`Sleep.napCreditMin`).
+- **Nickerchen der Uhr:** `GARMIN_NAP_SAMPLE`, `TIMESTAMP` = Beginn und `END_TIMESTAMP` = Ende (beide ms), aus der FIT-Nachricht 412
+  (Felder 0 Beginn, 2 Ende, 6 gelöscht). **Keine Phasen-Samples.** Gadgetbridge zeigt sie als Leichtschlaf an und beachtet „gelöscht“
+  nicht. Gapmin speichert sie als `metric_samples` `nap` (Zeit = Beginn, Wert = Dauer in min). Stand: Gadgetbridge-Quellcode
+  (Nov. 2026), **an einem echten Export noch nicht geprüft**.
+- **Von der Uhr übersehener Schlaf:** `core/SleepEstimate.kt` sucht in den letzten 30 Tagen danach (Tabelle `sleep_estimates`) und
+  fragt im Schlaf-Tab nach. Erst bestätigter Schlaf zählt, siehe `docs/research/schlaf-score.md` 1.10.
+- Schlaf ohne Phasen hat im Hypnogramm die Phase 5 (`Stage.ASLEEP`). Er zählt zur Schlafzeit, die Phasenanteile beziehen sich
+  nur auf den Schlaf mit Phasen.
 - „Wach“ der Uhr = Wachzeit zwischen Einschlafen und letztem Aufwachen (WASO), nicht alle Wachminuten im Bett.
   Garmin zählt Aufwachphasen erst ab einigen Minuten (Gapmins „> 5 min“ stimmt mit Garmin überein).
 

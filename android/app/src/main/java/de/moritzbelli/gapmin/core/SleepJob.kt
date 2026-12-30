@@ -46,7 +46,38 @@ object SleepJob {
     fun napMinutes(db: Sql, night: String, device: String?): Double =
         db.one("SELECT COALESCE(SUM(tst_min), 0) FROM sleep_naps WHERE date = ? AND device_id IS ?", listOf(night, device)).num() ?: 0.0
 
-    private class Session(val device: String, val m: NightMetrics)
+    /** Sleep known only by start and end: a nap detected by the watch, or an estimate the user confirmed. */
+    private class Unstaged(val start: Long, val end: Long, val source: String)
+    const val SOURCE_WATCH = "watch"
+    const val SOURCE_CONFIRMED = "confirmed"
+
+    private class Session(val device: String, val m: NightMetrics, val unstaged: List<Unstaged>) {
+        /** Where the part without stages comes from, null if the watch recorded stages throughout. */
+        val source: String? = unstaged.firstOrNull { it.start in m.bed until m.out }?.source
+    }
+
+    private fun stageBlocks(db: Sql, from: Long): Map<String, List<Sleep.SleepBlock>> {
+        // one stream per device, so two watches never mix into one night
+        val byDevice = db.query("SELECT device_id, ts, value FROM metric_samples WHERE metric = 'sleep_stage' AND ts >= ? ORDER BY ts", listOf(from))
+            .groupBy({ it[0].str() ?: "" }, { StageEvent(it[1].lng()!!, it[2].num()!!.toInt()) })
+        val starts = db.query("SELECT device_id, ts FROM metric_samples WHERE metric = 'sleep_event' AND value = 0 AND ts >= ? ORDER BY ts", listOf(from - START_EVENT_MAX_S))
+            .groupBy({ it[0].str() ?: "" }, { it[1].lng()!! })
+        return byDevice.mapValues { (device, events) -> Sleep.splitBlocks(events, starts[device].orEmpty()) }
+    }
+
+    private fun watchNaps(db: Sql, from: Long): Map<String, List<Unstaged>> =
+        db.query("SELECT device_id, ts, value FROM metric_samples WHERE metric = 'nap' AND ts + value * 60 >= ? ORDER BY ts", listOf(from))
+            .groupBy({ it[0].str() ?: "" }, { Unstaged(it[1].lng()!!, it[1].lng()!! + (it[2].num()!! * 60).roundToLong(), SOURCE_WATCH) })
+
+    private fun confirmed(db: Sql, from: Long): Map<String, List<Unstaged>> =
+        db.query("SELECT device_id, start_ts, end_ts FROM sleep_estimates WHERE status = ${SleepEstimate.CONFIRMED} AND end_ts >= ? ORDER BY start_ts", listOf(from))
+            .groupBy({ it[0].str() ?: "" }, { Unstaged(it[1].lng()!!, it[2].lng()!!, SOURCE_CONFIRMED) })
+
+    /** Everything the watch itself knows as sleep since `from`: recordings with stages, naps and nights that only exist as totals. */
+    fun recordedIntervals(db: Sql, device: String, from: Long): List<LongRange> =
+        db.query("SELECT bed_ts, out_ts, details FROM sleep_nights WHERE out_ts >= ?", listOf(from))
+            .filter { Json.parse(it[2].str()).asMap()?.get("source").str() == "summary" }.map { it[0].lng()!!..it[1].lng()!! } +
+        stageBlocks(db, from)[device].orEmpty().map { it.from..it.to } + watchNaps(db, from)[device].orEmpty().map { it.start..it.end }
 
     private fun hypnogramOf(m: NightMetrics) = hypnogramOf(m.segments, m.bed)
 
@@ -56,20 +87,30 @@ object SleepJob {
      * The watch records a night in one or more recordings (it ends one when you get up, and starts another when you fall
      * asleep again). Recordings at most 2 h apart are one session; the pause counts as time awake. Per local day the longest
      * session that can be a night is the night, every other session is a nap (`sleep_naps`, own hypnogram), and the naps of
-     * a day count towards the duration score of its night (Sleep.napCreditMin).
+     * a day count towards the duration score of its night (Sleep.napCreditMin). Naps the watch detected itself and estimates the
+     * user confirmed (SleepEstimate) take part like recordings, but without stages; the watch's own data wins where they overlap.
      */
     fun recompute(db: Sql, fromTs: Long = 0, zone: ZoneId = ZoneId.systemDefault()): Int {
-        val start = fromTs - 36 * 3600
-        // one stream per device, so two watches never mix into one night
-        val byDevice = db.query("SELECT device_id, ts, value FROM metric_samples WHERE metric = 'sleep_stage' AND ts >= ? ORDER BY ts", listOf(start))
-            .groupBy({ it[0].str() ?: "" }, { StageEvent(it[1].lng()!!, it[2].num()!!.toInt()) })
-        val starts = db.query("SELECT device_id, ts FROM metric_samples WHERE metric = 'sleep_event' AND value = 0 AND ts >= ? ORDER BY ts", listOf(start - START_EVENT_MAX_S))
-            .groupBy({ it[0].str() ?: "" }, { it[1].lng()!! })
+        // from a local noon on, so that no night is cut in half
+        val start = if (fromTs <= 36 * 3600) 0L else {
+            val t = Instant.ofEpochSecond(fromTs - 36 * 3600).atZone(zone)
+            (if (t.hour >= 12) t.toLocalDate() else t.toLocalDate().minusDays(1)).atTime(12, 0).atZone(zone).toEpochSecond()
+        }
+        val staged = stageBlocks(db, start)
+        val naps = watchNaps(db, start)
+        val confirmed = confirmed(db, start)
+        val devices = staged.keys + naps.keys + confirmed.keys
         val nightSessions = ArrayList<Session>()
         val napSessions = ArrayList<Session>()
-        for ((device, events) in byDevice) {
-            val all = Sleep.groupBlocks(Sleep.splitBlocks(events, starts[device].orEmpty()))
-                .mapNotNull { g -> Sleep.sessionMetrics(g)?.let { Session(device, it) } }
+        for (device in devices) {
+            val blocks = staged[device].orEmpty()
+            val extra = ArrayList<Unstaged>()
+            for (x in naps[device].orEmpty() + confirmed[device].orEmpty()) {
+                val known = blocks.any { x.start < it.to && x.end > it.from } || extra.any { x.start < it.end && x.end > it.start }
+                if (!known && x.end > x.start) extra.add(x)
+            }
+            val all = Sleep.groupBlocks(blocks + extra.map { Sleep.unstagedBlock(it.start, it.end) })
+                .mapNotNull { g -> Sleep.sessionMetrics(g)?.let { Session(device, it, extra) } }
             val (n, p) = Sleep.splitNightsAndNaps(all, zone) { it.m }
             nightSessions.addAll(n)
             napSessions.addAll(p)
@@ -89,8 +130,8 @@ object SleepJob {
         try {
             db.transaction {
                 // naps first: they count towards the score of the night of their day
-                for (device in byDevice.keys) db.exec("DELETE FROM sleep_naps WHERE device_id = ? AND onset_ts >= ?", listOf(device, start))
-                for (nap in napSessions) writeNap(db, nap.device, nap.m, zone)
+                for (device in devices) db.exec("DELETE FROM sleep_naps WHERE device_id = ? AND onset_ts >= ?", listOf(device, start))
+                for (nap in napSessions) writeNap(db, nap, zone)
                 for (session in nightSessions) {
                     val device = session.device
                     val m = session.m
@@ -140,6 +181,7 @@ object SleepJob {
                         // pauses between the recordings of this night (already awake time in the hypnogram) and naps of its day
                         "breaks" to m.breaks.map { listOf(((it.start - m.bed) / 60.0).roundToLong(), ((it.end - it.start) / 60.0).roundToLong()) },
                         "napMin" to napMin,
+                        "unstagedSource" to session.source,
                         "remLatencyMin" to m.remLatencyMin,
                         "deepFirstHalfShare" to m.deepFirstHalfShare,
                         "remSecondHalfShare" to m.remSecondHalfShare,
@@ -178,10 +220,13 @@ object SleepJob {
     }
 
     /** Stores one nap (see Sleep.splitNightsAndNaps); `date` is the local day it ends. */
-    private fun writeNap(db: Sql, device: String, m: NightMetrics, zone: ZoneId) {
+    private fun writeNap(db: Sql, nap: Session, zone: ZoneId) {
+        val device = nap.device
+        val m = nap.m
         val p = Sleep.nightPhysiology(m, physioInput(db, m))
         val details = linkedMapOf(
             "hypnogram" to hypnogramOf(m),
+            "source" to nap.source,
             "breaks" to m.breaks.map { listOf(((it.start - m.bed) / 60.0).roundToLong(), ((it.end - it.start) / 60.0).roundToLong()) },
             "physiology" to linkedMapOf("hrAvg" to p.hrAvg, "hrMin" to p.hrMin, "hrvAvg" to p.hrvAvg, "stressAvg" to p.stressAvg, "respAvg" to p.respAvg),
         )

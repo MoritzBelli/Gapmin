@@ -405,7 +405,7 @@ private fun SleepToday(n: SleepNight, sameDay: Boolean, onClick: () -> Unit, mod
             Spacer(Modifier.height(G.s3))
         }
         ShareBar(
-            listOf(n.deepMin to G.stageDeep, n.lightMin to G.stageLight, n.remMin to G.stageRem, n.wasoMin to G.stageAwake),
+            listOf(n.deepMin to G.stageDeep, n.lightMin to G.stageLight, n.remMin to G.stageRem, n.unstagedMin to G.hairlineStrong, n.wasoMin to G.stageAwake),
             height = 6.dp,
         )
         Spacer(Modifier.height(G.s2))

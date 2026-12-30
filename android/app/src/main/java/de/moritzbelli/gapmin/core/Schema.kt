@@ -8,7 +8,7 @@ package de.moritzbelli.gapmin.core
  * durations in seconds unless the column name says otherwise (`*_min`).
  */
 object Schema {
-    const val VERSION = 9
+    const val VERSION = 10
 
     val SQL = """
 CREATE TABLE IF NOT EXISTS meta (
@@ -76,7 +76,7 @@ CREATE TABLE IF NOT EXISTS minute_samples (
 
 -- Single-value time series: stress, body_battery, spo2, respiration, hrv,
 -- resting_hr, sleep_stage, garmin_sleep_score, intensity_moderate, intensity_vigorous,
--- sleep_event (0 = sleep start, 1 = sleep end, from the watch), rmr (kcal/day), battery (%), ascent/descent (m per sample),
+-- sleep_event (0 = sleep start, 1 = sleep end, from the watch), nap (ts = start, value = duration in min, from the watch), rmr (kcal/day), battery (%), ascent/descent (m per sample),
 -- gsleep_* (Garmin sleep sub-scores, awakenings, average stress, restless moments)
 CREATE TABLE IF NOT EXISTS metric_samples (
   metric    TEXT    NOT NULL,
@@ -174,6 +174,18 @@ CREATE TABLE IF NOT EXISTS sleep_naps (
   updated_at INTEGER
 );
 CREATE INDEX IF NOT EXISTS sleep_naps_date ON sleep_naps(date);
+
+-- Possible sleep the watch did not record (SleepEstimate). status: 0 open, 1 confirmed by the user (counts as sleep), 2 rejected
+CREATE TABLE IF NOT EXISTS sleep_estimates (
+  device_id  TEXT    NOT NULL,
+  start_ts   INTEGER NOT NULL,
+  end_ts     INTEGER NOT NULL,
+  status     INTEGER NOT NULL DEFAULT 0,
+  hr_avg     REAL,
+  hr_limit   REAL,
+  stress_avg REAL,
+  PRIMARY KEY (device_id, start_ts)
+);
 
 -- Manual markers per local calendar date (see DayLabels): illness, alcohol, travel, number of coffees. No row = no marker.
 CREATE TABLE IF NOT EXISTS day_labels (

@@ -130,6 +130,25 @@ class ScreenshotTest {
             SleepScreen(state.nights, state.insights, 0, {}, list, 120.dp, {}, sleepGoalMin = state.profile.sleepGoalMin)
         }
     }
+    @Test fun sleepPossible() = render("14-schlaf-moeglich") {
+        val list = androidx.compose.foundation.lazy.rememberLazyListState(initialFirstVisibleItemIndex = 3)
+        val n = state.nights.first()
+        val open = de.moritzbelli.gapmin.core.PossibleSleep("demo", n.wakeTs + 7 * 3600, n.wakeTs + 7 * 3600 + 2700, 0, 51.0, 55.0, 14.0)
+        val confirmed = open.copy(startTs = n.bedTs - 3 * 3600, endTs = n.bedTs - 7000, status = 1)
+        val nap = de.moritzbelli.gapmin.core.SleepNap(
+            "nap", n.night, n.wakeTs + 30000, n.wakeTs + 30000, n.wakeTs + 32400, n.wakeTs + 32400, 40.0, 40.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0,
+            52.0, null, null, listOf(de.moritzbelli.gapmin.core.HypnoSeg(0, 40, 5)), "watch",
+        )
+        // the last night with a first half without stages, 60 min awake in between
+        val split = n.copy(
+            bedTs = n.bedTs - 2 * 3600,
+            hypnogram = listOf(de.moritzbelli.gapmin.core.HypnoSeg(0, 60, 5), de.moritzbelli.gapmin.core.HypnoSeg(60, 60, 1)) +
+                n.hypnogram.map { it.copy(offsetMin = it.offsetMin + 120) },
+        )
+        androidx.compose.foundation.layout.Box(androidx.compose.ui.Modifier.fillMaxSize().background(G.bg)) {
+            SleepScreen(listOf(split) + state.nights.drop(1), state.insights, 0, {}, list, 120.dp, {}, naps = listOf(nap), possibleSleep = listOf(confirmed, open))
+        }
+    }
     @Test fun longevity() = render("15-langlebigkeit") {
         LongevityScreen(state.insights.longevity, {}, {})
     }

@@ -89,6 +89,7 @@ fun GapminApp(
     initialRun: String? = null,
     initialLongevity: Boolean = false,
     onLabel: (String, DayLabel) -> Unit = { _, _ -> },
+    onDecideSleep: (de.moritzbelli.gapmin.core.PossibleSleep, Int) -> Unit = { _, _ -> },
 ) {
     var tab by rememberSaveable { mutableStateOf(initialTab ?: Tab.TODAY) }
     var openLongevity by rememberSaveable { mutableStateOf(initialLongevity) }
@@ -178,7 +179,7 @@ fun GapminApp(
                                     onOpen = { openRun = it.id },
                                     onGoToData = { tab = Tab.DATA },
                                 )
-                                Tab.SLEEP -> SleepScreen(state.nights, state.insights, night, { night = it }, sleepList, bottomPad, onGoToData = { tab = Tab.DATA }, sleepGoalMin = state.profile.sleepGoalMin, naps = state.naps)
+                                Tab.SLEEP -> SleepScreen(state.nights, state.insights, night, { night = it }, sleepList, bottomPad, onGoToData = { tab = Tab.DATA }, sleepGoalMin = state.profile.sleepGoalMin, naps = state.naps, possibleSleep = state.possibleSleep, onDecideSleep = onDecideSleep)
                                 Tab.TRENDS -> TrendsScreen(state.days, state.insights, trendsList, bottomPad, onGoToData = { tab = Tab.DATA })
                                 Tab.DATA -> DataScreen(state, actions, dataList, bottomPad)
                             }

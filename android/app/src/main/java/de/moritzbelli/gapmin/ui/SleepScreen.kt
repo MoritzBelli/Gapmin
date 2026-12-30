@@ -62,6 +62,8 @@ import de.moritzbelli.gapmin.core.Rhythm
 import de.moritzbelli.gapmin.core.Sleep
 import de.moritzbelli.gapmin.core.HypnoSeg
 import de.moritzbelli.gapmin.core.SleepJob
+import de.moritzbelli.gapmin.core.PossibleSleep
+import de.moritzbelli.gapmin.core.SleepEstimate
 import de.moritzbelli.gapmin.core.SleepNap
 import de.moritzbelli.gapmin.core.SleepNight
 import de.moritzbelli.gapmin.core.Stage
@@ -80,7 +82,8 @@ private val STAGES = listOf(
     StageInfo(Stage.DEEP, "Tief", G.stageDeep),
 )
 
-private fun share(n: SleepNight, min: Double) = if (n.tstMin > 0) min / n.tstMin * 100 else null
+/** Share of the sleep with known stages, as in Sleep.parts. */
+private fun share(n: SleepNight, min: Double) = (n.deepMin + n.lightMin + n.remMin).let { if (it > 0) min / it * 100 else null }
 private fun eveningClock(ts: Long): Double = SleepJob.localClock(ts).minutes.let { if (it > 720) it - 1440 else it }
 private val nightDate: (SleepNight) -> String = { Fmt.dayShort(it.night) }
 private val nightDay: (SleepNight) -> Long = { LocalDate.parse(it.night).toEpochDay() }
@@ -358,6 +361,9 @@ fun SleepScreen(
     sleepGoalMin: Double? = null,
     /** Sleep outside the night (see SleepNap); the naps of the selected night's day are shown under its hypnogram. */
     naps: List<SleepNap> = emptyList(),
+    /** Sleep the watch missed (see SleepEstimate), shown with the night it belongs to. */
+    possibleSleep: List<PossibleSleep> = emptyList(),
+    onDecideSleep: (PossibleSleep, Int) -> Unit = { _, _ -> },
 ) {
     val n = nights.getOrNull(selected)
     val reveal = rememberReveal()
@@ -388,6 +394,8 @@ fun SleepScreen(
         item(key = "hypno") { Box(Modifier.reveal(reveal, "hypno", 1)) { HypnoCard(nights, selected) } }
         val dayNaps = naps.filter { it.date == n.night }.sortedBy { it.onsetTs }
         if (dayNaps.isNotEmpty()) item(key = "naps") { Box(Modifier.reveal(reveal, "naps", 1)) { NapCard(dayNaps, n) } }
+        val possible = possibleSleep.filter { it.nightOf(nights) == n.night }
+        if (possible.isNotEmpty()) item(key = "possible") { Box(Modifier.reveal(reveal, "possible", 2)) { PossibleSleepCard(possible, onDecideSleep) } }
         item(key = "rhythm") { Box(Modifier.reveal(reveal, "rhythm", 3)) { RhythmCard(nights, selected) } }
         item(key = "trends") { Box(Modifier.reveal(reveal, "trends", 3)) { SleepTrends(nights, selected, insights.sri) } }
         item(key = "derivation") { Box(Modifier.reveal(reveal, "derivation", 4)) { DerivationCard(n) } }
@@ -505,6 +513,13 @@ private fun HypnoCard(nights: List<SleepNight>, selected: Int) {
                     style = T.unit, color = G.text3,
                 )
             }
+            if (n.unstagedMin > 0) {
+                Spacer(Modifier.height(G.s2))
+                Text(
+                    "${Fmt.hm(n.unstagedMin)} h ohne Phasen (graue Fläche). Die Anteile unten gelten für den Rest der Nacht.",
+                    style = T.unit, color = G.text3,
+                )
+            }
         }
         Spacer(Modifier.height(G.s4))
         // stage table: minutes, share of TST, own 28-night mean, reference band
@@ -556,7 +571,52 @@ private const val NAP_INFO =
     "Schlaf, der mehr als 2 h nach der Aufzeichnung der Nacht beginnt (oder für eine Nacht zu kurz ist), zählt als Nickerchen. " +
         "Kürzere Pausen gehören zur Nacht und zählen als Wachzeit. Ein Nickerchen gleicht die Hälfte seiner Dauer " +
         "(höchstens 60 min) im Dauer-Anteil des Schlafscores aus, aber nur bis zu einer Nacht von 8 h. Die Zuordnung ist " +
-        "eine Designentscheidung, keine Studie bewertet sie. Die Phasen unterliegen derselben Ungenauigkeit wie nachts."
+        "eine Designentscheidung, keine Studie bewertet sie. Die Phasen unterliegen derselben Ungenauigkeit wie nachts. " +
+        "Nickerchen, die die Uhr selbst erkennt, und von dir bestätigter Schlaf haben nur Beginn und Ende, keine Phasen."
+
+private const val POSSIBLE_INFO =
+    "Hier war dein Puls mindestens 20 min nahe an deinem Schlafpuls, ohne Schritte, mit Stress im Ruhebereich und ohne Verlust an " +
+        "Body Battery, aber die Uhr hat keinen Schlaf aufgezeichnet. Ruhiges Liegen sieht genauso aus, deshalb zählt der Zeitraum " +
+        "erst, wenn du ihn bestätigst: bis 2 h Abstand zur Nacht als Teil der Nacht, sonst als Nickerchen. Beginn und Ende sind " +
+        "geschätzt. Die Grenzwerte sind selbst gewählt und nicht im Schlaflabor geprüft."
+
+@Composable
+private fun PossibleSleepCard(items: List<PossibleSleep>, onDecide: (PossibleSleep, Int) -> Unit) {
+    GCard {
+        CardHead("Möglicher Schlaf", "nicht von der Uhr erkannt", info = POSSIBLE_INFO)
+        for ((i, x) in items.withIndex()) {
+            if (i > 0) {
+                Spacer(Modifier.height(G.s3))
+                Box(Modifier.fillMaxWidth().height(1.dp).background(G.hairline))
+                Spacer(Modifier.height(G.s3))
+            }
+            val rejected = x.status == SleepEstimate.REJECTED
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    "${Fmt.time(x.startTs)} – ${Fmt.time(x.endTs)}", style = T.md, color = if (rejected) G.text3 else G.text1,
+                    modifier = Modifier.weight(1f),
+                )
+                Text(Fmt.hm(x.minutes) + " h", style = T.md, color = if (rejected) G.text3 else G.text2)
+            }
+            Spacer(Modifier.height(G.s1))
+            Text(
+                "Puls ${Fmt.num(x.hrAvg)} (Grenze ${Fmt.num(x.hrLimit)}) · Stress ${Fmt.num(x.stressAvg)}", style = T.stat, color = G.text3,
+            )
+            Spacer(Modifier.height(G.s3))
+            if (x.status == SleepEstimate.OPEN) {
+                Row(horizontalArrangement = Arrangement.spacedBy(G.s2)) {
+                    PillButton("War Schlaf", primary = true) { onDecide(x, SleepEstimate.CONFIRMED) }
+                    PillButton("Kein Schlaf") { onDecide(x, SleepEstimate.REJECTED) }
+                }
+            } else {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(if (rejected) "Kein Schlaf" else "Bestätigt, zählt als Schlaf", style = T.sm, color = G.text2, modifier = Modifier.weight(1f))
+                    PillButton("Rückgängig") { onDecide(x, SleepEstimate.OPEN) }
+                }
+            }
+        }
+    }
+}
 
 @Composable
 private fun NapCard(naps: List<SleepNap>, n: SleepNight) {
@@ -572,14 +632,21 @@ private fun NapCard(naps: List<SleepNap>, n: SleepNight) {
                 Text("${Fmt.time(x.onsetTs)} – ${Fmt.time(x.wakeTs)}", style = T.md, modifier = Modifier.weight(1f))
                 Text(Fmt.hm(x.tstMin) + " h", style = T.md, color = G.text2)
             }
-            if (x.hypnogram.isNotEmpty()) {
+            val staged = x.deepMin + x.lightMin + x.remMin > 0
+            if (staged && x.hypnogram.isNotEmpty()) {
                 Spacer(Modifier.height(G.s2))
                 HypnogramView(x.id, x.bedTs, x.outTs, x.hypnogram, Modifier.fillMaxWidth().height(84.dp))
             }
             Spacer(Modifier.height(G.s2))
             Text(
-                listOf("Tief" to x.deepMin, "REM" to x.remMin, "Leicht" to x.lightMin, "Wach" to x.awakeMin)
-                    .joinToString(" · ") { (k, v) -> "$k ${Fmt.num(v)} min" } +
+                (
+                    if (staged) {
+                        listOf("Tief" to x.deepMin, "REM" to x.remMin, "Leicht" to x.lightMin, "Wach" to x.awakeMin)
+                            .joinToString(" · ") { (k, v) -> "$k ${Fmt.num(v)} min" }
+                    } else {
+                        (if (x.source == SleepJob.SOURCE_CONFIRMED) "Von dir bestätigt" else "Von der Uhr erkannt") + ", ohne Phasen"
+                    }
+                    ) +
                     (x.hrAvg?.let { " · Puls ${Fmt.num(it)}" } ?: ""),
                 style = T.stat, color = G.text3,
             )
@@ -768,7 +835,8 @@ internal fun HypnogramView(key: String, bedTs: Long, outTs: Long, hypnogram: Lis
         val axisH = 18.dp.toPx()
         val h = size.height - axisH
         val rowH = h / 4
-        fun row(stage: Int) = STAGES.indexOfFirst { it.stage == stage }.coerceAtLeast(0)
+        // an unknown stage is an area over the sleep rows (below), the step line runs through its middle
+        fun row(stage: Int) = if (stage == Stage.ASLEEP) 2 else STAGES.indexOfFirst { it.stage == stage }.coerceAtLeast(0)
         for (i in 0 until 4) {
             val y = i * rowH + rowH / 2
             drawLine(G.hairline, Offset(0f, y), Offset(size.width, y), 1.dp.toPx())
@@ -790,6 +858,13 @@ internal fun HypnogramView(key: String, bedTs: Long, outTs: Long, hypnogram: Lis
             val x0 = (s.offsetMin / total * size.width).toFloat()
             if (x0 > limit) continue
             val w = maxOf(1.5.dp.toPx(), (s.durMin / total * size.width).toFloat()).coerceAtMost(limit - x0 + 1)
+            if (s.stage == Stage.ASLEEP) {
+                // asleep, stage unknown: one area over all three sleep rows
+                drawRoundRect(
+                    G.hairlineStrong, topLeft = Offset(x0, rowH * 1.18f), size = Size(w, rowH * 2.64f), cornerRadius = CornerRadius(3.dp.toPx()),
+                )
+                continue
+            }
             val r = row(s.stage)
             drawRoundRect(
                 STAGES[r].color,

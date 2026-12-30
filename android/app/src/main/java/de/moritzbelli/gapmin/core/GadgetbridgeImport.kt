@@ -267,6 +267,15 @@ class GadgetbridgeImport(
                 }
             },
         )
+        // naps detected by the watch: start and end only, no stages
+        val nap = metric("nap") { it > 0 && it <= 24 * 60 }
+        series.add(
+            Series("GARMIN_NAP_SAMPLE", listOf("endtimestamp")) { d, ts, v ->
+                val end = v[0].lng()?.let { if (it > 100_000_000_000L) it / 1000 else it } ?: return@Series
+                nap(d, ts, listOf((end - ts) / 60.0))
+                if (ts < earliestSleepTs) earliestSleepTs = ts
+            },
+        )
         series.add(Series("GARMIN_INTENSITY_MINUTES_SAMPLE", listOf("moderate", "vigorous")) { d, ts, v -> moderate(d, ts, listOf(v[0])); vigorous(d, ts, listOf(v[1])) })
         series.add(Series("GARMIN_RESTING_METABOLIC_RATE_SAMPLE", listOf("restingmetabolicrate"), write = metric("rmr") { it > 500 && it < 5000 }))
         // watch battery (index 0 = the watch itself)
@@ -391,6 +400,7 @@ class GadgetbridgeImport(
         // ---- derived data --------------------------------------------------
         onProgress(ImportProgress("Schlaf auswerten", 0.88f))
         val nights = if (earliestSleepTs < Long.MAX_VALUE) SleepJob.recompute(db, earliestSleepTs, zone) else 0
+        SleepEstimate.update(db)
         metaSet("last_import", System.currentTimeMillis() / 1000)
         onProgress(ImportProgress("Fertig", 1f))
         return ImportResult(activities, tracks, samples, nights, System.currentTimeMillis() - t0)
