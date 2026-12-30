@@ -106,8 +106,12 @@ Schlafdateien rechnet `SleepJob.recompute` wie Gadgetbridge-Nächte, die Schlafs
   Ein Nickerchen gleicht die Hälfte seiner Dauer (max. 60 min) im Dauer-Anteil des Scores aus, höchstens bis 8 h (`Sleep.napCreditMin`).
 - **Nickerchen der Uhr:** `GARMIN_NAP_SAMPLE`, `TIMESTAMP` = Beginn und `END_TIMESTAMP` = Ende (beide ms), aus der FIT-Nachricht 412
   (Felder 0 Beginn, 2 Ende, 6 gelöscht). **Keine Phasen-Samples.** Gadgetbridge zeigt sie als Leichtschlaf an und beachtet „gelöscht“
-  nicht. Gapmin speichert sie als `metric_samples` `nap` (Zeit = Beginn, Wert = Dauer in min). Stand: Gadgetbridge-Quellcode
-  (Nov. 2026), **an einem echten Export noch nicht geprüft**.
+  nicht. Gapmin speichert sie als `metric_samples` `nap` (Zeit = Beginn, Wert = Dauer in min). Am echten Export bestätigt
+  (30.12.2026: Nickerchen 14:09–15:15 kam an und stimmte).
+- **Geschätzte Phasen (`core/StageEstimate.kt`):** Für Schlaf ohne Phasen in `sleep_naps` lernt Gapmin aus den eigenen Nächten
+  (mind. 5, höchstens 28) Puls relativ zum Median, Pulsschwankung und Stress je Phase (naive Bayes + Übergänge, Viterbi).
+  Zählt nie in Phasensummen; im Phasen-Teilscore der Nacht siehe `docs/research/schlaf-score.md` 1.11. Die Trefferquote gegen die Uhr (Leave-one-night-out) steht im „i“.
+  Für Tagschlaf nicht prüfbar, weil die Uhr dort keine Phasen liefert.
 - **Von der Uhr übersehener Schlaf:** `core/SleepEstimate.kt` sucht in den letzten 30 Tagen danach (Tabelle `sleep_estimates`) und
   fragt im Schlaf-Tab nach. Erst bestätigter Schlaf zählt, siehe `docs/research/schlaf-score.md` 1.10.
 - Schlaf ohne Phasen hat im Hypnogramm die Phase 5 (`Stage.ASLEEP`). Er zählt zur Schlafzeit, die Phasenanteile beziehen sich

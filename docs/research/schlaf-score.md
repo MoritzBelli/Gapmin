@@ -70,6 +70,14 @@ Diese Maße fließen **nicht** in den GSS ein, sie stehen in der Karte „Rhythm
 - **Alle Zahlen sind selbst gewählt** und nur an künstlichen Daten geprüft. Deshalb fragt Gapmin nach: Offene und verworfene Funde
   ändern weder Nacht noch Score, bestätigte zählen wie eine Aufzeichnung ohne Phasen (bis 2 h Abstand Teil der Nacht, sonst Nickerchen).
 
+### 1.11 Phasen der Nickerchen im Score (ergänzt 30.12.2026)
+- Die Dauer eines Nickerchens zählt wie bisher (halb, höchstens 60 min, bis 8 h).
+- Zusätzlich gehen seine Tief-, Leicht- und REM-Minuten in die Anteile des Phasen-Teilscores ein, **aber nur, wenn der Teilscore
+  dadurch steigt** (Nickerchen sind meist leicht und sollen nie Punkte kosten).
+- Geschätzte Phasen (`core/StageEstimate.kt`) zählen nur mit dem Gewicht `(Treffer − immer Leicht) / (100 − immer Leicht)`,
+  gemessen an den eigenen Nächten. Ist die Schätzung nicht besser als „immer Leicht“, zählt sie nicht.
+- **Designentscheidung**, keine Studie bewertet das. Der Effekt ist klein, Phasen wiegen nur 10 %.
+
 ### 1.8 Ergänzend: Matthew Walker, „Das große Buch vom Schlaf“ (2017/2018)
 Das Buch dient nur als **Zusatzinformation** für Erklärtexte, nicht als Grundlage der Gewichtung:
 - Walker ordnet guten Schlaf in **Menge, Qualität, Regelmäßigkeit und Timing** ein. Das deckt sich mit Ru-SATED und den Komponenten oben.

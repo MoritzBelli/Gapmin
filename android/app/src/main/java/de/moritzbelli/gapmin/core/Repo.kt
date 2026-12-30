@@ -64,6 +64,8 @@ data class SleepNight(
     val garmin: Map<String, Double> = emptyMap(),
     /** Sleep of naps on the same day (min) that counted towards the duration score, see Sleep.napCreditMin. */
     val napMin: Double = 0.0,
+    /** Weighted stage minutes of the naps of the day, see Sleep.stageMinutes. */
+    val napStages: Sleep.NapStages? = null,
     /** Pauses between the recordings of the night (offset, duration in min from bed time); they show as awake in the hypnogram. */
     val breaks: List<HypnoBreak> = emptyList(),
 ) {
@@ -85,6 +87,9 @@ data class SleepNap(
     val hypnogram: List<HypnoSeg>,
     /** SleepJob.SOURCE_WATCH or SOURCE_CONFIRMED if the nap has no stages of its own, else null. */
     val source: String? = null,
+    /** Stages estimated by Gapmin (StageEstimate), only for naps without stages of the watch; empty if not possible. */
+    val estimate: List<HypnoSeg> = emptyList(),
+    val fit: StageEstimate.Fit? = null,
 )
 
 /** The watch: battery level with its course and the drain since the last charge. */
@@ -212,6 +217,8 @@ object Repo {
                 provisional = d["provisional"] as? Boolean ?: false,
                 garmin = d["garmin"].asMap()?.mapNotNull { (k, v) -> v.asDouble()?.let { k to it } }?.toMap() ?: emptyMap(),
                 napMin = d["napMin"].asDouble() ?: 0.0,
+                napStages = d["napStages"].asList()?.mapNotNull { it.asDouble() }?.takeIf { it.size == 3 }
+                    ?.let { Sleep.NapStages(it[0], it[1], it[2]) },
                 breaks = d["breaks"].asList()?.mapNotNull { s ->
                     val l = s.asList() ?: return@mapNotNull null
                     HypnoBreak(l[0].asDouble()?.toInt() ?: 0, l[1].asDouble()?.toInt() ?: 0)
@@ -238,6 +245,12 @@ object Repo {
                     HypnoSeg(l[0].asDouble()?.toInt() ?: 0, l[1].asDouble()?.toInt() ?: 0, l[2].asDouble()?.toInt() ?: 0)
                 } ?: emptyList(),
                 source = d["source"].str(),
+                estimate = d["estimate"].asList()?.mapNotNull { s ->
+                    val l = s.asList() ?: return@mapNotNull null
+                    HypnoSeg(l[0].asDouble()?.toInt() ?: 0, l[1].asDouble()?.toInt() ?: 0, l[2].asDouble()?.toInt() ?: 0)
+                } ?: emptyList(),
+                fit = d["fit"].asList()?.mapNotNull { it.asDouble()?.toInt() }?.takeIf { it.size == 3 }
+                    ?.let { StageEstimate.Fit(it[0], it[1], it[2]) },
             )
         }
 

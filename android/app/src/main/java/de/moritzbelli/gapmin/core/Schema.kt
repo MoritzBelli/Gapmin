@@ -8,7 +8,7 @@ package de.moritzbelli.gapmin.core
  * durations in seconds unless the column name says otherwise (`*_min`).
  */
 object Schema {
-    const val VERSION = 10
+    const val VERSION = 11
 
     val SQL = """
 CREATE TABLE IF NOT EXISTS meta (
@@ -216,6 +216,7 @@ CREATE TABLE IF NOT EXISTS run_metrics (
         if (old != null && old < 7) upgradeTo7(db)
         if (old != null && old < 8) SleepJob.rescore(db) // version 8: new calibration of the sleep score
         if (old != null && old < 9) SleepJob.recompute(db, 0) // version 9: several recordings per night, naps (sleep_naps)
+        if (old != null && old in 9..10) SleepJob.recompute(db, 0) // version 11: estimated stages for naps
         db.exec("INSERT OR REPLACE INTO meta (key, value) VALUES ('schema_version', ?)", listOf(VERSION.toString()))
     }
 

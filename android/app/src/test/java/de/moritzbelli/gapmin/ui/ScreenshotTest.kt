@@ -138,6 +138,8 @@ class ScreenshotTest {
         val nap = de.moritzbelli.gapmin.core.SleepNap(
             "nap", n.night, n.wakeTs + 30000, n.wakeTs + 30000, n.wakeTs + 32400, n.wakeTs + 32400, 40.0, 40.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0,
             52.0, null, null, listOf(de.moritzbelli.gapmin.core.HypnoSeg(0, 40, 5)), "watch",
+            listOf(de.moritzbelli.gapmin.core.HypnoSeg(0, 9, 2), de.moritzbelli.gapmin.core.HypnoSeg(9, 21, 3), de.moritzbelli.gapmin.core.HypnoSeg(30, 10, 2)),
+            de.moritzbelli.gapmin.core.StageEstimate.Fit(20, 55, 50),
         )
         // the last night with a first half without stages, 60 min awake in between
         val split = n.copy(

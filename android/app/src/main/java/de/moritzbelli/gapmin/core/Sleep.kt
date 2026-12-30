@@ -329,6 +329,28 @@ object Sleep {
 
     private fun fmtH(min: Double) = "${floor(min / 60).toInt()}:${(min % 60).roundToInt().toString().padStart(2, '0')} h"
 
+    /** Stage minutes of the naps of a day, already weighted by how much they can be trusted (StageEstimate.weight). */
+    data class NapStages(val deep: Double, val light: Double, val rem: Double)
+
+    private fun deepScore(pct: Double) = interp(pct, 5.0 to 0.0, 10.0 to 55.0, 16.0 to 85.0, 21.0 to 100.0, 26.0 to 95.0, 40.0 to 65.0)
+    private fun remScore(pct: Double) = interp(pct, 5.0 to 0.0, 10.0 to 40.0, 15.0 to 72.0, 20.0 to 90.0, 24.0 to 100.0, 30.0 to 92.0, 41.0 to 30.0)
+
+    /**
+     * Deep, light and REM minutes the stage sub-score is computed from: the night alone, or together with the naps of its day if
+     * that scores higher. So naps can make up for missing deep or REM sleep, but a nap (mostly light) never costs points.
+     * Nights without stages stay unrated.
+     */
+    fun stageMinutes(deep: Double, light: Double, rem: Double, nap: NapStages?): Triple<Double, Double, Double> {
+        val night = Triple(deep, light, rem)
+        if (nap == null || deep + light + rem <= 0) return night
+        val both = Triple(deep + nap.deep, light + nap.light, rem + nap.rem)
+        fun score(m: Triple<Double, Double, Double>): Double {
+            val total = m.first + m.second + m.third
+            return deepScore(m.first / total * 100) + remScore(m.third / total * 100)
+        }
+        return if (score(both) > score(night)) both else night
+    }
+
     /** Sub-score of one input; `share` is its weight inside the component. */
     data class PartScore(val component: Component, val key: String, val label: String, val share: Double, val score: Double?)
 
@@ -339,6 +361,7 @@ object Sleep {
         val regularityNights: Int, val regularitySpread: Double?, val b: Baselines,
         /** Sleep of naps on the same day (min), partly credited to the duration. */
         val napMin: Double = 0.0,
+        val napStages: NapStages? = null,
     )
 
     /** z of ln(nightly HRV) against the personal 28-night baseline (needs 7 nights). */
@@ -369,7 +392,8 @@ object Sleep {
         val stress = x.stressAvg?.let { interp(it, 5.0 to 100.0, 10.0 to 92.0, 15.0 to 82.0, 25.0 to 50.0, 40.0 to 0.0) }
 
         // shares of the sleep with known stages (all of it, unless a part without stages was added)
-        val staged = x.deepMin + x.lightMin + x.remMin
+        val (deep, light, rem) = stageMinutes(x.deepMin, x.lightMin, x.remMin, x.napStages)
+        val staged = deep + light + rem
         val unstaged = staged <= 0 && x.tstMin > 0
         fun pct(v: Double) = if (staged > 0) v / staged * 100 else 0.0
 
@@ -394,8 +418,8 @@ object Sleep {
             PartScore(Component.RECOVERY, "hrv", "HRV, ln RMSSD (z)", 0.5, hrv),
             PartScore(Component.RECOVERY, "hr", "Schlafpuls (Δ zum Mittel)", 0.3, hr),
             PartScore(Component.RECOVERY, "stress", "Stress im Schlaf", 0.2, stress),
-            PartScore(Component.STAGES, "deep", "Tiefschlaf-Anteil", 0.5, if (unstaged) null else interp(pct(x.deepMin), 5.0 to 0.0, 10.0 to 55.0, 16.0 to 85.0, 21.0 to 100.0, 26.0 to 95.0, 40.0 to 65.0)),
-            PartScore(Component.STAGES, "rem", "REM-Anteil", 0.5, if (unstaged) null else interp(pct(x.remMin), 5.0 to 0.0, 10.0 to 40.0, 15.0 to 72.0, 20.0 to 90.0, 24.0 to 100.0, 30.0 to 92.0, 41.0 to 30.0)),
+            PartScore(Component.STAGES, "deep", "Tiefschlaf-Anteil", 0.5, if (unstaged) null else deepScore(pct(deep))),
+            PartScore(Component.STAGES, "rem", "REM-Anteil", 0.5, if (unstaged) null else remScore(pct(rem))),
             PartScore(Component.REGULARITY, "reg", "Streuung Einschlaf-/Aufwachzeit", 1.0, reg),
             PartScore(Component.BREATHING, "resp", "Atemfrequenz", 0.6, resp),
             PartScore(Component.BREATHING, "spo2", "SpO2", 0.4, spo2),

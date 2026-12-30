@@ -168,6 +168,59 @@ class SleepEstimateTest {
     }
 
     @Test
+    fun aNapGetsEstimatedStagesFromTheUsersNightsAndTheyNeverCount() {
+        val db = db()
+        // the heart rate of the nights follows their stages: light 52, deep 46, REM 58
+        for (d in 0 until 8) {
+            for ((a, b, hr) in listOf(Triple(ts(d, 2), ts(d, 4), 46), Triple(ts(d, 6, 30), ts(d, 8, 25), 58))) {
+                db.exec("UPDATE minute_samples SET hr = ? + (ts / 60) % 2 WHERE ts >= ? AND ts < ?", listOf(hr, a, b))
+            }
+        }
+        db.exec("UPDATE minute_samples SET hr = 52 + (ts / 60) % 2 WHERE ts >= ? AND ts < ?", listOf(ts(6, 14), ts(6, 14, 30)))
+        db.exec("UPDATE minute_samples SET hr = 46 + (ts / 60) % 2 WHERE ts >= ? AND ts < ?", listOf(ts(6, 14, 30), ts(6, 15)))
+        metric(db, "nap", ts(6, 14), 60.0)
+        SleepJob.recompute(db, 0)
+        val nap = Repo.listNaps(db).single()
+        assertEquals(60, nap.estimate.sumOf { it.durMin })
+        assertEquals(Stage.LIGHT, nap.estimate.first().stage)
+        assertTrue(nap.estimate.any { it.stage == Stage.DEEP })
+        assertTrue(nap.fit!!.agreement > nap.fit!!.alwaysLight)
+        assertEquals(0.0, nap.deepMin + nap.lightMin + nap.remMin, 0.0)
+
+        // a night with little deep sleep: the deep sleep of the nap makes up for some of it, once
+        db.exec("UPDATE metric_samples SET ts = ? WHERE metric = 'sleep_stage' AND ts = ?", listOf(ts(6, 3, 20), ts(6, 2)))
+        SleepJob.recompute(db, 0)
+        fun night() = Repo.listNights(db).single { it.night == "2026-12-07" }
+        val with = night()
+        assertTrue(with.napStages!!.deep > 0)
+        assertEquals(40.0, with.deepMin, 1.0)
+        SleepJob.recompute(db, ts(7, 0))
+        assertEquals(with.score, night().score)
+        db.exec("DELETE FROM metric_samples WHERE metric = 'nap'")
+        SleepJob.recompute(db, 0)
+        assertNull(night().napStages)
+        assertTrue(with.components[Component.STAGES]!! > night().components[Component.STAGES]!!)
+        db.close()
+    }
+
+    @Test
+    fun aLightNapNeverCostsStagePoints() {
+        val night = Sleep.stageMinutes(90.0, 280.0, 100.0, Sleep.NapStages(0.0, 60.0, 0.0))
+        assertEquals(Triple(90.0, 280.0, 100.0), night)
+    }
+
+    @Test
+    fun noStagesAreEstimatedFromTooFewNights() {
+        val db = db()
+        db.exec("DELETE FROM metric_samples WHERE metric = 'sleep_stage' AND ts < ?", listOf(ts(5, 0)))
+        db.exec("DELETE FROM sleep_nights")
+        metric(db, "nap", ts(6, 14), 60.0)
+        SleepJob.recompute(db, 0)
+        assertEquals(0, Repo.listNaps(db).single().estimate.size)
+        db.close()
+    }
+
+    @Test
     fun napsAreReadFromTheGadgetbridgeTable() {
         val f = java.io.File.createTempFile("gapmin", ".sqlite").also { it.delete() }
         JdbcSql.open(f).also { gb ->

@@ -216,6 +216,8 @@ object SleepJob {
         } finally {
             upsert.close()
         }
+        // after the nights are stored: the estimate learns from them
+        db.transaction { StageEstimate.update(db) }
         return count
     }
 

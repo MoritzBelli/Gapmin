@@ -67,6 +67,7 @@ import de.moritzbelli.gapmin.core.SleepEstimate
 import de.moritzbelli.gapmin.core.SleepNap
 import de.moritzbelli.gapmin.core.SleepNight
 import de.moritzbelli.gapmin.core.Stage
+import de.moritzbelli.gapmin.core.StageEstimate
 import de.moritzbelli.gapmin.core.Stat
 import java.time.Instant
 import java.time.LocalDate
@@ -307,9 +308,17 @@ private fun partsOf(n: SleepNight): List<Sleep.PartScore> {
         Sleep.PartInput(
             n.tstMin, n.efficiency, n.wasoMin, n.awakeningsLong, n.solMin, n.deepMin, n.lightMin, n.remMin,
             p.hrvAvg, p.hrAvg, p.stressAvg, p.respAvg, p.spo2Avg,
-            if (n.regularitySd != null) 7 else 0, n.regularitySd, baselinesOf(n), n.napMin,
+            if (n.regularitySd != null) 7 else 0, n.regularitySd, baselinesOf(n), n.napMin, n.napStages,
         ),
     )
+}
+
+/** Share of a stage in the night, and with the naps of the day if the score uses that. */
+private fun stagePct(n: SleepNight, night: Double, pick: (Triple<Double, Double, Double>) -> Double): String {
+    val own = share(n, night)?.let { "${Fmt.num(it, 1)} %" } ?: return "–"
+    val used = Sleep.stageMinutes(n.deepMin, n.lightMin, n.remMin, n.napStages)
+    if (used == Triple(n.deepMin, n.lightMin, n.remMin)) return own
+    return "$own · mit Nickerchen ${Fmt.num(pick(used) / (used.first + used.second + used.third) * 100, 1)} %"
 }
 
 private fun partInput(key: String, n: SleepNight): String {
@@ -324,8 +333,8 @@ private fun partInput(key: String, n: SleepNight): String {
         "hrv" -> p.hrvAvg?.let { v -> Sleep.hrvZ(v, baselinesOf(n))?.let { "${Fmt.num(v)} ms · z ${Fmt.signed(it, 2)}" } ?: "${Fmt.num(v)} ms" } ?: "–"
         "hr" -> p.hrAvg?.let { v -> n.hrMean?.let { "${Fmt.num(v, 1)} · Δ ${Fmt.signed(v - it, 1)} bpm" } ?: "${Fmt.num(v, 1)} bpm" } ?: "–"
         "stress" -> Fmt.num(p.stressAvg)
-        "deep" -> pct(n.deepMin)
-        "rem" -> pct(n.remMin)
+        "deep" -> stagePct(n, n.deepMin) { it.first }
+        "rem" -> stagePct(n, n.remMin) { it.third }
         "light" -> pct(n.lightMin)
         "reg" -> n.regularitySd?.let { "± ${Fmt.num(it)} min" } ?: "–"
         "resp" -> p.respAvg?.let { v -> n.respMean?.let { "${Fmt.num(v, 1)} · Δ ${Fmt.signed(v - it, 1)} /min" } ?: "${Fmt.num(v, 1)} /min" } ?: "–"
@@ -572,7 +581,8 @@ private const val NAP_INFO =
         "Kürzere Pausen gehören zur Nacht und zählen als Wachzeit. Ein Nickerchen gleicht die Hälfte seiner Dauer " +
         "(höchstens 60 min) im Dauer-Anteil des Schlafscores aus, aber nur bis zu einer Nacht von 8 h. Die Zuordnung ist " +
         "eine Designentscheidung, keine Studie bewertet sie. Die Phasen unterliegen derselben Ungenauigkeit wie nachts. " +
-        "Nickerchen, die die Uhr selbst erkennt, und von dir bestätigter Schlaf haben nur Beginn und Ende, keine Phasen."
+        "Nickerchen, die die Uhr selbst erkennt, und von dir bestätigter Schlaf haben nur Beginn und Ende. Ihre Phasen schätzt " +
+        "Gapmin, sobald genug Nächte mit Phasen vorliegen."
 
 private const val POSSIBLE_INFO =
     "Hier war dein Puls mindestens 20 min nahe an deinem Schlafpuls, ohne Schritte, mit Stress im Ruhebereich und ohne Verlust an " +
@@ -621,7 +631,18 @@ private fun PossibleSleepCard(items: List<PossibleSleep>, onDecide: (PossibleSle
 @Composable
 private fun NapCard(naps: List<SleepNap>, n: SleepNight) {
     GCard {
-        CardHead(if (naps.size == 1) "Nickerchen" else "Nickerchen (${naps.size})", Fmt.hm(naps.sumOf { it.tstMin }) + " h Schlaf", info = NAP_INFO)
+        val fit = naps.firstNotNullOfOrNull { it.fit }
+        CardHead(
+            if (naps.size == 1) "Nickerchen" else "Nickerchen (${naps.size})", Fmt.hm(naps.sumOf { it.tstMin }) + " h Schlaf",
+            info = NAP_INFO + (fit?.let {
+                "\n\nGeschätzte Phasen: Gapmin lernt aus deinen Nächten mit Phasen der Uhr (Puls, Pulsschwankung, Stress). Bei " +
+                    "${it.nights} Nächten, die es dabei jeweils nicht kannte, traf es ${it.agreement} % der Minuten wie die Uhr. " +
+                    "Immer „Leicht“ zu sagen träfe ${it.alwaysLight} %. Am Tag ist die Schätzung vermutlich ungenauer, und auch die " +
+                    "Uhr ist kein Schlaflabor. Im Phasen-Anteil des Scores zählen sie zu " +
+                    "${(StageEstimate.weight(it) * 100).roundToInt()} % (so weit die Schätzung besser ist als immer „Leicht“), und nur, " +
+                    "wenn sie den Score heben."
+            } ?: ""),
+        )
         for ((i, x) in naps.withIndex()) {
             if (i > 0) {
                 Spacer(Modifier.height(G.s3))
@@ -636,6 +657,9 @@ private fun NapCard(naps: List<SleepNap>, n: SleepNight) {
             if (staged && x.hypnogram.isNotEmpty()) {
                 Spacer(Modifier.height(G.s2))
                 HypnogramView(x.id, x.bedTs, x.outTs, x.hypnogram, Modifier.fillMaxWidth().height(84.dp))
+            } else if (x.estimate.isNotEmpty()) {
+                Spacer(Modifier.height(G.s2))
+                HypnogramView(x.id, x.bedTs, x.outTs, x.estimate, Modifier.fillMaxWidth().height(84.dp))
             }
             Spacer(Modifier.height(G.s2))
             Text(
@@ -643,6 +667,9 @@ private fun NapCard(naps: List<SleepNap>, n: SleepNight) {
                     if (staged) {
                         listOf("Tief" to x.deepMin, "REM" to x.remMin, "Leicht" to x.lightMin, "Wach" to x.awakeMin)
                             .joinToString(" · ") { (k, v) -> "$k ${Fmt.num(v)} min" }
+                    } else if (x.estimate.isNotEmpty()) {
+                        "Geschätzt: " + listOf("Tief" to Stage.DEEP, "REM" to Stage.REM, "Leicht" to Stage.LIGHT)
+                            .joinToString(" · ") { (k, stage) -> "$k ${x.estimate.filter { it.stage == stage }.sumOf { it.durMin }} min" }
                     } else {
                         (if (x.source == SleepJob.SOURCE_CONFIRMED) "Von dir bestätigt" else "Von der Uhr erkannt") + ", ohne Phasen"
                     }
