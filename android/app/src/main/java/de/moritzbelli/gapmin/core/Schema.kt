@@ -175,6 +175,10 @@ CREATE TABLE IF NOT EXISTS sleep_naps (
 );
 CREATE INDEX IF NOT EXISTS sleep_naps_date ON sleep_naps(date);
 
+-- time ranges across devices (nightly physiology in SleepJob): without these every night scans the whole history
+CREATE INDEX IF NOT EXISTS metric_samples_ts ON metric_samples(metric, ts);
+CREATE INDEX IF NOT EXISTS minute_samples_ts ON minute_samples(ts);
+
 -- Possible sleep the watch did not record (SleepEstimate). status: 0 open, 1 confirmed by the user (counts as sleep), 2 rejected
 CREATE TABLE IF NOT EXISTS sleep_estimates (
   device_id  TEXT    NOT NULL,
@@ -216,7 +220,9 @@ CREATE TABLE IF NOT EXISTS run_metrics (
         if (old != null && old < 7) upgradeTo7(db)
         if (old != null && old < 8) SleepJob.rescore(db) // version 8: new calibration of the sleep score
         if (old != null && old < 9) SleepJob.recompute(db, 0) // version 9: several recordings per night, naps (sleep_naps)
-        if (old != null && old in 9..10) SleepJob.recompute(db, 0) // version 11: estimated stages for naps
+        // version 11: estimated stages for naps. Only those, never all nights again: this runs before the first screen.
+        // The estimate is an extra, so it must not keep the app from starting.
+        if (old != null && old in 9..10) runCatching { db.transaction { StageEstimate.update(db) } }
         db.exec("INSERT OR REPLACE INTO meta (key, value) VALUES ('schema_version', ?)", listOf(VERSION.toString()))
     }
 

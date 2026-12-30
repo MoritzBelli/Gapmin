@@ -204,6 +204,19 @@ class SleepEstimateTest {
     }
 
     @Test
+    fun theUpgradeEstimatesNapsWithoutComputingAllNightsAgain() {
+        val db = db()
+        metric(db, "nap", ts(6, 14), 60.0)
+        SleepJob.recompute(db, 0)
+        db.exec("UPDATE sleep_nights SET tst_min = 1 WHERE night = '2026-12-02'")
+        db.exec("UPDATE meta SET value = '10' WHERE key = 'schema_version'")
+        Schema.migrate(db)
+        assertEquals(1.0, Repo.listNights(db).single { it.night == "2026-12-02" }.tstMin, 0.0)
+        assertEquals(60, Repo.listNaps(db).single().estimate.sumOf { it.durMin })
+        db.close()
+    }
+
+    @Test
     fun aLightNapNeverCostsStagePoints() {
         val night = Sleep.stageMinutes(90.0, 280.0, 100.0, Sleep.NapStages(0.0, 60.0, 0.0))
         assertEquals(Triple(90.0, 280.0, 100.0), night)
